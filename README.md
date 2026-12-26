@@ -50,7 +50,7 @@ Everything is on the [releases page](https://github.com/Velqoradevs/appy-music/r
 | **Linux**, any system | `AppyMusic-1.1.0-Linux.AppImage` | Allow it to run (Properties, Permissions, or `chmod +x`), then open it. |
 | **Linux**, without packages | `AppyMusic-1.1.0-Linux.tar.gz` | Unpack it and run `appy-music`. |
 
-The Android app has been run on real phones. The Windows, macOS and Linux apps are installed and started automatically before they are published: on Windows, on Apple silicon and Intel Macs, on Ubuntu 24.04 and on KDE neon. Sound and sign-in have not been tried on a real Mac. The iPhone app is tested in Apple's simulator, not yet on a real iPhone. If something does not work, please [open an issue](https://github.com/Velqoradevs/appy-music/issues).
+The Android app has been run on real phones. The Windows, macOS and Linux apps are installed and started automatically before they are published: on Windows, on Apple silicon and Intel Macs, on Ubuntu 24.04 and on KDE neon. Sound and sign-in have not been tried on a real Mac. The iPhone app is tested in Apple's simulator, not yet on a real iPhone, and playing YouTube Music songs there has not been tested. If something does not work, please [open an issue](https://github.com/Velqoradevs/appy-music/issues).
 
 ### On an iPhone
 
