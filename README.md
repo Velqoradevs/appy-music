@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Velqoradevs/appy-music/releases/latest"><b>Download Appy Music 1.0.0</b></a> · <a href="https://velqoradevs.github.io/appy-music/"><b>Website</b></a>
+  <a href="https://github.com/Velqoradevs/appy-music/releases/latest"><b>Download Appy Music 1.1.0</b></a> · <a href="https://velqoradevs.github.io/appy-music/"><b>Website</b></a>
 </p>
 
 ## Screenshots
@@ -40,24 +40,24 @@ Everything is on the [releases page](https://github.com/Velqoradevs/appy-music/r
 
 | Your device | File | To install |
 |---|---|---|
-| **Android** 10 or newer | `AppyMusic-1.0.0-Android.apk` | Open the file and allow installing from it. Works on every phone, 32-bit ones too. |
-| **Android**, smaller download | `AppyMusic-1.0.0-Android-arm64.apk` | For most phones from the last few years. |
-| **iPhone**, iOS 18 or newer | `AppyMusic-1.0.0-iPhone.ipa` | See [On an iPhone](#on-an-iphone) below: Apple does not let an app be installed straight from a website. |
-| **Windows** 10 or 11 | `AppyMusic-1.0.0-Windows.exe` | Run it. Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*. |
-| **macOS**, Apple silicon | `AppyMusic-1.0.0-macOS-AppleSilicon.zip` | Unzip it and follow `READ ME FIRST.txt`. |
-| **macOS**, Intel | `AppyMusic-1.0.0-macOS-Intel.zip` | The same. |
-| **Linux**, KDE neon, Ubuntu 24.04 and Debian | `AppyMusic-1.0.0-Linux.deb` | `sudo apt install ./AppyMusic-1.0.0-Linux.deb` |
-| **Linux**, any system | `AppyMusic-1.0.0-Linux.AppImage` | Allow it to run (Properties, Permissions, or `chmod +x`), then open it. |
-| **Linux**, without packages | `AppyMusic-1.0.0-Linux.tar.gz` | Unpack it and run `appy-music`. |
+| **Android** 10 or newer | `AppyMusic-1.1.0-Android.apk` | Open the file and allow installing from it. Works on every phone, 32-bit ones too. |
+| **Android**, smaller download | `AppyMusic-1.1.0-Android-arm64.apk` | For most phones from the last few years. |
+| **iPhone**, iOS 18 or newer | `AppyMusic-1.1.0-iPhone.ipa` | See [On an iPhone](#on-an-iphone) below: Apple does not let an app be installed straight from a website. |
+| **Windows** 10 or 11 | `AppyMusic-1.1.0-Windows.exe` | Run it. Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*. |
+| **macOS**, Apple silicon | `AppyMusic-1.1.0-macOS-AppleSilicon.zip` | Unzip it and follow `READ ME FIRST.txt`. |
+| **macOS**, Intel | `AppyMusic-1.1.0-macOS-Intel.zip` | The same. |
+| **Linux**, KDE neon, Ubuntu 24.04 and Debian | `AppyMusic-1.1.0-Linux.deb` | `sudo apt install ./AppyMusic-1.1.0-Linux.deb` |
+| **Linux**, any system | `AppyMusic-1.1.0-Linux.AppImage` | Allow it to run (Properties, Permissions, or `chmod +x`), then open it. |
+| **Linux**, without packages | `AppyMusic-1.1.0-Linux.tar.gz` | Unpack it and run `appy-music`. |
 
-The Android and Windows apps have been run on real devices. The Linux packages are installed and started automatically on Ubuntu 24.04 and on KDE neon's own packages, on X11 and Wayland, before they are published. The macOS app was put together on Windows and has **not been run yet**, so please [open an issue](https://github.com/Velqoradevs/appy-music/issues) if it does not start. The iPhone app is used automatically on an iPhone 17 Pro simulator before it is published, and has **not been run on a real iPhone yet**.
+The Android app has been run on real phones. The Windows, macOS and Linux apps are installed and started automatically before they are published: on Windows, on Apple silicon and Intel Macs, on Ubuntu 24.04 and on KDE neon. Sound and sign-in have not been tried on a real Mac. The iPhone app is tested in Apple's simulator, not yet on a real iPhone. If something does not work, please [open an issue](https://github.com/Velqoradevs/appy-music/issues).
 
 ### On an iPhone
 
 The file is not signed, so a sideloading tool has to sign it with your own Apple ID:
 
 1. Install [Sideloadly](https://sideloadly.io) or [AltStore](https://altstore.io) on your computer, and connect the iPhone.
-2. Open `AppyMusic-1.0.0-iPhone.ipa` in it and sign in with your Apple ID.
+2. Open `AppyMusic-1.1.0-iPhone.ipa` in it and sign in with your Apple ID.
 3. On the iPhone, trust yourself under *Settings, General, VPN & Device Management*, and switch on *Developer Mode* under *Privacy & Security* if it asks.
 
 With a free Apple ID the app has to be renewed every 7 days, which these tools can do for you. With a paid developer account it lasts a year.
@@ -71,7 +71,9 @@ With a free Apple ID the app has to be renewed every 7 days, which these tools c
 - **Lyrics** that follow the song word by word, from several providers.
 - **Canvas**: looping videos behind the player (not on iPhone).
 - **Liquid glass** design, with light and dark themes.
-- Downloads, crossfade, playback speed, sleep timer, and Spotify playlist import on Android and desktop.
+- **Import From a Link**: paste a public playlist or album from Spotify, Apple Music, Amazon Music, YouTube, JioSaavn or Deezer, and it is saved in the app. No account with them is needed.
+- **Local Music Only**, a switch that shows only the music on your device, and word of new versions.
+- Downloads, crossfade, playback speed and a sleep timer.
 
 **On iPhone**
 - A native app with Apple's own Liquid Glass on iOS 26, and the same Automix engine as Android.
@@ -82,7 +84,8 @@ With a free Apple ID the app has to be renewed every 7 days, which these tools c
 
 **On Android**
 - Plays the music already on your phone.
-- An on/off switch for every heavy effect, for slower phones, and up to 120 Hz on screens that have it.
+- An on/off switch for every heavy effect, which also ease off by themselves on slower phones, and up to 120 Hz on screens that have it.
+- Songs and charts from JioSaavn's catalogue, played from YouTube Music or a lossless source.
 - Four tab bars: glass, normal, pill and frosted.
 - Separate sound quality for Wi-Fi, mobile data and downloads.
 - Navidrome, Subsonic and WebDAV sources.
