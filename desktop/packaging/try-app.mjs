@@ -70,6 +70,31 @@ try {
   await run(`history.pushState(null, '', '/settings/appearance'); dispatchEvent(new PopStateEvent('popstate'))`);
   await until('the settings open', `document.body.innerText.includes('Glass Effects')`);
   await picture('settings');
+  // The glass is drawn by the graphics side of each system, so each has to say it is there.
+  await until('the bar is liquid glass', `getComputedStyle(document.querySelector('.glass-pill[data-liquid]')).backdropFilter.includes('url(')`);
+  // The rest depends on YouTube answering, which it does not always do for a data centre: pictures when it works, no failure when not.
+  try {
+    const go = (name) => run(`[...document.querySelectorAll('a')].find((a) => a.textContent.trim() === '${name}').click()`);
+    await go('Search');
+    await wait(3000);
+    await run(`document.querySelector('input[type=search]').focus()`);
+    await call('Input.insertText', { text: 'the weeknd blinding lights' });
+    await wait(5000);
+    await run(`[...document.querySelectorAll('li')].find((e) => /^Blinding Lights\\s+The Weeknd/.test(e.innerText)).click()`);
+    await wait(7000);
+    await go('Home');
+    await wait(6000);
+    await picture('home');
+    await run(`document.activeElement?.blur(); document.querySelector('[aria-label="Open full screen player"]').click()`);
+    await wait(6000);
+    await picture('player');
+    await run(`document.querySelector('button[aria-label="Ambient Mode"]').click()`);
+    await wait(3000);
+    await picture('ambient');
+    console.log('ok: the player and Ambient Mode opened');
+  } catch (error) {
+    console.log('no player pictures:', error.message);
+  }
   await wait(10_000);
   if (ended !== null) throw new Error(`the app closed by itself: ${ended}`);
   console.log('ok: still running');

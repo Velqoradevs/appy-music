@@ -71,7 +71,7 @@ function make(name: string, attributes: Record<string, string | number>): SVGEle
 }
 
 /** Turns [element] into liquid glass until the returned function is called. */
-export function attachLiquid(element: HTMLElement, { rim = 24, bend = 120, blur = 1.5 }: Glass = {}): () => void {
+export function attachLiquid(element: HTMLElement, { rim = 24, bend = 120, blur = 4 }: Glass = {}): () => void {
   if (typeof ResizeObserver === 'undefined') return () => {};
   if (!shelf) {
     shelf = make('svg', { width: 0, height: 0, 'aria-hidden': 'true' }) as SVGSVGElement;

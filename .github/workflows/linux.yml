@@ -58,6 +58,14 @@ jobs:
       - name: On Ubuntu 24.04
         if: matrix.system == 'ubuntu-24.04'
         run: sudo bash desktop/packaging/test-linux.sh files/*.deb results files/*.AppImage
+      - name: Pictures of the player
+        if: matrix.system != 'kde-neon'
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          sudo apt-get install -y -qq xvfb > /dev/null
+          sudo chown -R "$USER" results
+          xvfb-run -a -s "-screen 0 1440x900x24" node desktop/packaging/try-app.mjs "$(readlink -f "$(command -v appy-music)")" results/player
       - name: In KDE neon
         if: matrix.system == 'kde-neon'
         run: |
