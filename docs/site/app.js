@@ -336,10 +336,10 @@ $$('.desk .seg button').forEach((b, i) => b.onclick = () => { $$('.desk .seg but
   const d = $('dialog'), ua = navigator.userAgent, android = /Android/i.test(ua), ios = /iPhone|iPad|iPod/i.test(ua);
   const inApp = /Instagram|FBAN|FBAV|FB_IAB|Snapchat|TikTok|BytedanceWebview|musical_ly|MicroMessenger|; wv\)/i.test(ua);
   const page = 'https://velqoradevs.github.io/appy-music/?get=android';
-  /* The iPhone file is looked up on GitHub, so the button turns into a download the moment it is released. */
-  let ipa = null; const phone = $$('a[data-os=iphone]');
+  /* The page links to the last iPhone file there is. A newer one is looked up on GitHub, and takes its place the moment it is released. */
+  const phone = $$('a[data-os=iphone]');
   fetch('https://api.github.com/repos/Velqoradevs/appy-music/releases/latest').then(r => r.ok ? r.json() : null).then(j => {
-    ipa = j?.assets?.find(a => /iphone.*\.ipa$/i.test(a.name) && a.state === 'uploaded') || null; if (!ipa) return;
+    const ipa = j?.assets?.find(a => /iphone.*\.ipa$/i.test(a.name) && a.state === 'uploaded') || null; if (!ipa) return;
     phone.forEach(a => a.href = ipa.browser_download_url); const c = $('.file[data-os=iphone]'); c.dataset.label = 'Download'; $('em', c).textContent = Math.round(ipa.size / 1e6) + ' MB';
     $('#iosfaq').textContent = 'Yes, for iOS 18 or newer. Apple does not let an app be installed straight from a website, so you add it with a sideloading tool such as Sideloadly or AltStore on your computer.';
   }).catch(() => {});
@@ -354,7 +354,6 @@ $$('.desk .seg button').forEach((b, i) => b.onclick = () => { $$('.desk .seg but
     const a = e.target.closest('a[data-os]'); if (!a) return; const os = a.dataset.os;
     /* The button in the pop-up must stay as it is until the browser has followed it. */
     if (a.id === 'go') return void setTimeout(() => a.href.startsWith('intent:') ? d.close() : answer(os), 250);
-    if (os === 'iphone' && !ipa) { e.preventDefault(); return open('The iPhone app is coming soon', 'It is being built and tested now. Come back to this page: this button becomes the download as soon as it is released.'); }
     if (inApp) {
       e.preventDefault();
       return open('Open this page in your browser', android ? 'The browser inside this app blocks downloads. Open the page in Chrome or your usual browser and the download will work.' : 'The browser inside this app blocks downloads. Copy the link and paste it into your browser.',
@@ -366,7 +365,7 @@ $$('.desk .seg button').forEach((b, i) => b.onclick = () => { $$('.desk .seg but
   function answer(os) {
     if (os === 'iphone') return open('Your download has started', 'On your computer, open the file in Sideloadly or AltStore, connect your iPhone and sign in with your own Apple ID. With a free Apple ID it has to be renewed every 7 days.');
     if (os !== 'android') return open('Your download has started', 'It is in your Downloads folder when it finishes. ' + ({ windows: 'If Windows warns about an unknown publisher, choose More info, then Run anyway.', mac: 'Unzip it and follow READ ME FIRST.txt.', linux: 'The install steps are on the GitHub page.' }[os] || ''));
-    if (android) return open('Your download has started', 'It is 79 MB. When it finishes, open it from your notifications. If Android asks, allow your browser to install apps, then tap Install.');
+    if (android) return open('Your download has started', 'It is 82 MB. When it finishes, open it from your notifications. If Android asks, allow your browser to install apps, then tap Install.');
     open('Get it on your phone', 'The Android file is downloading to this computer. To install it straight on your phone, scan this code instead.', { qr: true });
   }
   if (new URLSearchParams(location.search).get('get') === 'android') {
