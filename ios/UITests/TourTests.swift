@@ -59,8 +59,9 @@ final class TourTests: XCTestCase {
         shot("06-after-mix")
     }
 
-    /// YouTube Music and the Internet Archive, up to hearing a FLAC and reading along.
+    /// YouTube Music, then a FLAC from a music server of the listener's own.
     func testWeb() throws {
+        app.launchEnvironment["APPY_SERVER"] = "http://localhost:8123"
         app.launch()
         app.tabBars.buttons["Search"].tap()
         let field = app.searchFields.firstMatch
@@ -71,23 +72,23 @@ final class TourTests: XCTestCase {
         sleep(8)
         shot("08-youtube-music")
         app.segmentedControls.buttons["Lossless"].tap()
-        sleep(12)
-        let live = app.buttons.containing(.staticText, identifier: "Banana Pancakes").firstMatch
-        XCTAssertTrue(live.waitForExistence(timeout: 60), "the Internet Archive found nothing")
+        field.tap()
+        app.buttons["Clear text"].firstMatch.tap()
+        field.typeText("harbour lights\n")
+        let song = app.buttons.containing(.staticText, identifier: "Harbour Lights").firstMatch
+        XCTAssertTrue(song.waitForExistence(timeout: 60), "the music server found nothing")
         shot("09-lossless")
-        live.tap()
+        song.tap()
         openPlayer()
-        wait(app.staticTexts["elapsed"], "label != '0:00'", 240)
+        wait(app.staticTexts["elapsed"], "label != '0:00'", 120)
         sleep(6)
         shot("10-flac")
         app.buttons["Queue"].tap()
         sleep(2)
         shot("04-queue")
-        app.buttons["Lyrics"].tap()
-        sleep(12)
         app.otherElements["scrubber"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
         sleep(4)
-        shot("11-lyrics")
+        shot("11-moved")
     }
 
     /// A shared playlist, read, matched and saved.

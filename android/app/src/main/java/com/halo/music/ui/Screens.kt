@@ -688,7 +688,7 @@ fun SearchPage(data: PageData) {
     // 0 the phone's own songs, 1 YouTube Music, 2 the listener's sources, 3 JioSaavn's catalogue.
     val any = data.user.settings.online
     var where by rememberSaveable { mutableStateOf(if (any) 1 else 0) }
-    val own = any && data.user.settings.everySource.any { it.on }
+    val own = any && data.user.settings.sources.any { it.on }
     val jio = any && data.user.settings.jioSaavn
     val online = where == 1 && any || where == 2 && own || where == 3 && jio
     var named by remember { mutableStateOf(emptyList<com.halo.music.online.LinkedTrack>()) }
@@ -702,7 +702,7 @@ fun SearchPage(data: PageData) {
     androidx.compose.runtime.LaunchedEffect(q, where, online) {
         found = emptyList()
         named = emptyList()
-        status = if (where == 3) "Search JioSaavn's catalogue. Songs play from YouTube Music, or in lossless when one of your sources has them." else if (where == 2) "Free FLAC recordings from the Internet Archive, and anything in your Music Sources." else "Search millions of songs. They are saved on your phone as they play, so Automix works on them too."
+        status = if (where == 3) "Search JioSaavn's catalogue. Songs play from YouTube Music, or in lossless when one of your sources has them." else if (where == 2) "Search the places you added in Music Sources." else "Search millions of songs. They are saved on your phone as they play, so Automix works on them too."
         if (!online || q.length < 2) return@LaunchedEffect
         kotlinx.coroutines.delay(450)
         status = "Searching…"

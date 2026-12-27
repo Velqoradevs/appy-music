@@ -149,11 +149,10 @@ struct Customise: View {
         @Bindable var store = store
         return Form {
                 Section {
-                    Toggle("Internet Archive", isOn: $store.settings.archive)
                     ForEach(store.settings.servers) { server in LabeledContent(server.name, value: URL(string: server.url)?.host() ?? "") }
                         .onDelete { gone in gone.forEach { Secrets.set("server-" + store.settings.servers[$0].id, nil) }; store.settings.servers.remove(atOffsets: gone) }
                     NavigationLink("Add Navidrome or Subsonic") { AddServer() }
-                } header: { Text("Lossless Sources") } footer: { Text("Free concert recordings in FLAC, and your own music server.") }
+                } header: { Text("Lossless Sources") } footer: { Text("Your own music server. Its songs are under Lossless in Search.") }
         }.navigationTitle("Lossless Sources").navigationBarTitleDisplayMode(.inline)
     }
 

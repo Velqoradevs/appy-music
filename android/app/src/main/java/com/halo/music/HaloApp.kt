@@ -39,7 +39,7 @@ class HaloApp : Application() {
     val library by lazy { Library(this, scope, store) }
     val youtube by lazy { YouTubeMusic(this) }
     private val secure by lazy { SecureStore(this) }
-    val sources by lazy { com.halo.music.online.Sources(secure) { store.data.value.settings.everySource } }
+    val sources by lazy { com.halo.music.online.Sources(secure) { store.data.value.settings.sources } }
     val lastFm by lazy { com.halo.music.account.LastFm(secure) }
     var proxyPassword: String?
         get() = secure.get("proxy")

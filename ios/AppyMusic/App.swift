@@ -35,6 +35,11 @@ import SwiftUI
 
     func begin() async {
         #if targetEnvironment(simulator)
+        if let server = ProcessInfo.processInfo.environment["APPY_SERVER"], store.settings.servers.isEmpty {
+            let mine = Server(name: "Test Server", url: server, user: "test")
+            Secrets.set("server-" + mine.id, "sesame")
+            store.settings.servers = [mine]
+        }
         // The tests hand over songs this way; a real phone has the Files app.
         if let seed = ProcessInfo.processInfo.environment["APPY_SEED"],
            let files = try? FileManager.default.contentsOfDirectory(at: URL(filePath: seed), includingPropertiesForKeys: nil) {

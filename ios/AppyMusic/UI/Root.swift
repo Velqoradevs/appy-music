@@ -74,8 +74,6 @@ struct Home: View {
     @Environment(Updates.self) private var updates
     private var online: Bool { store.settings.online }
 
-    private static let live = ["Grateful Dead", "Jack Johnson", "Smashing Pumpkins", "Elliott Smith", "Warren Zevon", "My Morning Jacket", "Animal Collective", "Ryan Adams"]
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -88,22 +86,6 @@ struct Home: View {
                     if !store.data.liked.isEmpty { shelf("Favourites", store.data.liked) }
                     if !library.songs.isEmpty { shelf("On This iPhone", library.songs) }
                     ForEach(feed) { shelf in FeedShelf(shelf: shelf) }
-                    if store.settings.archive, online {
-                        VStack(alignment: .leading, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Live, in Lossless").font(.title2.bold())
-                                Text("Free concert recordings from the Internet Archive").font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
-                                ForEach(Home.live, id: \.self) { name in
-                                    Button { search(name) } label: {
-                                        Text(name).font(.headline).foregroundStyle(.white).multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 76, alignment: .bottomLeading).padding(12)
-                                            .background(LinearGradient(colors: Cover.colours(Song(id: "", title: name, artist: "", album: name, duration: 0)), startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 14, style: .continuous))
-                                    }.buttonStyle(.plain)
-                                }
-                            }
-                        }.padding(.horizontal, 20)
-                    }
                 }.padding(.vertical, 12)
             }
             .navigationTitle("Home")
@@ -120,7 +102,7 @@ struct Home: View {
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Bring your music").font(.title2.bold())
-            Text("Add songs from Files, or copy them to the Appy Music folder there. Or search YouTube Music and the Internet Archive's free lossless recordings.").foregroundStyle(.secondary)
+            Text("Add songs from Files, or copy them to the Appy Music folder there. Or search YouTube Music.").foregroundStyle(.secondary)
             Button("Add Music", systemImage: "plus") { adding = true }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
         }.padding(20).frame(maxWidth: .infinity, alignment: .leading).background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 22, style: .continuous)).padding(.horizontal, 20)
     }
@@ -203,7 +185,7 @@ struct SearchPage: View {
     var body: some View {
         NavigationStack {
             List {
-                if store.settings.online { Picker("Where", selection: $place) { ForEach(Place.allCases, id: \.self) { Text($0.rawValue) } }
+                if store.settings.online { Picker("Where", selection: $place) { ForEach(places, id: \.self) { Text($0.rawValue) } }
                     .pickerStyle(.segmented).listRowSeparator(.hidden).listRowBackground(Color.clear) }
                 ForEach(Array(found.enumerated()), id: \.element.id) { i, song in
                     SongRow(song: song) {
@@ -217,15 +199,17 @@ struct SearchPage: View {
                 if busy && found.isEmpty { ProgressView() }
                 else if let problem { ContentUnavailableView("Nothing came back", systemImage: "wifi.exclamationmark", description: Text(problem)) }
                 else if found.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) }
-                else if found.isEmpty { ContentUnavailableView("Find a song", systemImage: "magnifyingglass", description: Text("On this iPhone, YouTube Music, or in free lossless")) }
+                else if found.isEmpty { ContentUnavailableView("Find a song", systemImage: "magnifyingglass", description: Text("On this iPhone, or on YouTube Music")) }
             }
             .navigationTitle("Search")
             .searchable(text: $query, prompt: "Songs and Artists")
             .task(id: "\(query)|\(place)|\(store.settings.online)") { await look() }
-            .onAppear { if Home.isLive(query) { place = .lossless } }
-            .onChange(of: query) { _, now in if Home.isLive(now) { place = .lossless } }
+            .onChange(of: places) { _, now in if !now.contains(place) { place = .youtube } }
         }
     }
+
+    /// Lossless is there once the listener has a server of their own to search.
+    private var places: [Place] { Place.allCases.filter { $0 != .lossless || !store.settings.servers.isEmpty } }
 
     private func look() async {
         problem = nil
@@ -249,17 +233,15 @@ struct SearchPage: View {
         busy = false
     }
 
-    /// The listener's own servers first, then the Internet Archive. One that fails is left out, unless they all do.
+    /// The listener's own servers. One that fails is left out, unless they all do.
     private func lossless(_ words: String) async throws -> [Song] {
         var out: [Song] = [], last: Error?
         for server in store.settings.servers { do { out += try await Subsonic.search(server, words) } catch { last = error } }
-        if store.settings.archive { do { out += try await Archive.search(words) } catch { last = error } }
         if out.isEmpty, let last { throw last }
         return out
     }
 }
 
-extension Home { static func isLive(_ query: String) -> Bool { live.contains(query) } }
 
 struct LibraryPage: View {
     @Environment(Account.self) private var account

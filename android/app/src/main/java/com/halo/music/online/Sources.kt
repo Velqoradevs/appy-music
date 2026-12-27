@@ -30,7 +30,7 @@ import kotlin.math.abs
 
 /** What a source speaks: BitChord's addon protocol, the Subsonic one (Navidrome, Airsonic, Gonic…), or a WebDAV folder of files. */
 @Serializable
-enum class SourceKind(val title: String) { ADDON("Addon"), SUBSONIC("Navidrome / Subsonic"), WEBDAV("WebDAV Folder"), ARCHIVE("Internet Archive") }
+enum class SourceKind(val title: String) { ADDON("Addon"), SUBSONIC("Navidrome / Subsonic"), WEBDAV("WebDAV Folder") }
 
 /** A place songs come from that the listener set up. The password is not here: it is kept encrypted, under [id]. */
 @Serializable
@@ -67,7 +67,6 @@ class Sources(private val secure: SecureStore, private val list: () -> List<Musi
     }
 
     private suspend fun search(source: MusicSource, query: String): List<Song> = when (source.kind) {
-        SourceKind.ARCHIVE -> archive(source, query)
         SourceKind.ADDON -> read(source, address(source, "search", mapOf("q" to query, "quality" to addonQuality(source)))).list("tracks").mapNotNull { t ->
             val id = t.text("id") ?: return@mapNotNull null
             t.text("streamURL")?.let { direct["${source.id}:$id"] = it }
@@ -82,30 +81,6 @@ class Sources(private val secure: SecureStore, private val list: () -> List<Musi
         }
     }
 
-    /** Concerts and albums the Internet Archive gives away as FLAC, with their artists' leave. */
-    private suspend fun archive(source: MusicSource, query: String): List<Song> = coroutineScope {
-        val words = plain(query).split(' ').filter { it.isNotEmpty() }
-        if (words.isEmpty()) return@coroutineScope emptyList()
-        val ask = "(${words.joinToString(" AND ")}) AND mediatype:(audio OR etree) AND collection:(etree OR netlabels) AND format:Flac"
-        val found = read(source, address(source, "advancedsearch.php", mapOf("q" to ask, "fl[]" to "identifier", "sort[]" to "downloads desc", "rows" to "8", "output" to "json"))).obj("response").list("docs").mapNotNull { it.text("identifier") }
-        val lists = found.map { id -> async(Dispatchers.IO) { runCatching { archived(source, id, words) }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList()) } }.awaitAll()
-        // Songs that were asked for by name come first, then a few from each recording.
-        lists.flatMap { list -> list.filter { it.second } }.map { it.first } + lists.flatMap { list -> list.filterNot { it.second }.take(5) }.map { it.first }
-    }
-
-    private fun archived(source: MusicSource, id: String, words: List<String>): List<Pair<Song, Boolean>> {
-        val item = read(source, address(source, "metadata/${escape(id)}"))
-        val about = item.obj("metadata")
-        if (about.flag("access-restricted-item")) return emptyList()
-        val artist = about.first("creator").orEmpty()
-        val asked = words.filterNot { it in plain(artist).split(' ') }
-        return item.list("files").filter { f -> f.text("name").orEmpty().endsWith(".flac", true) && !f.flag("private") }.map { f ->
-            val name = f.text("name")!!
-            val title = f.text("title") ?: named(name).second
-            song(source, "$id/$name", title, artist, about.first("title").orEmpty(), length(f.text("length")), "https://archive.org/services/img/$id") to (asked.isNotEmpty() && plain(title).let { t -> asked.all { it in t } })
-        }
-    }
-
     /** Whether [source] answers, and in what words to say so. */
     suspend fun test(source: MusicSource): String = withContext(Dispatchers.IO) {
         when (source.kind) {
@@ -117,7 +92,6 @@ class Sources(private val secure: SecureStore, private val list: () -> List<Musi
                 "Connected to ${manifest.text("name") ?: "the addon"}"
             }
             SourceKind.SUBSONIC -> { subsonic(source, "ping"); "Connected" }
-            SourceKind.ARCHIVE -> "Always there"
             SourceKind.WEBDAV -> { folders.remove(source.id); "Connected, ${folder(source).size} songs found" }
         }
     }
@@ -130,13 +104,6 @@ class Sources(private val secure: SecureStore, private val list: () -> List<Musi
         val part = File(to.path + ".part")
         val stated: Pair<String, Int>
         val connection = when (source.kind) {
-            SourceKind.ARCHIVE -> {
-                fun at(name: String) = source.url + "/download/" + name.split('/').joinToString("/") { escape(it) }
-                stated = "FLAC" to 0
-                // Most recordings have an MP3 beside each FLAC, for when data matters more.
-                val light = if (quality == 0 || quality == 2) runCatching { open(source, at(track.dropLast(5) + ".mp3")).takeIf { it.responseCode == 200 } }.getOrNull() else null
-                light ?: open(source, at(track))
-            }
             SourceKind.WEBDAV -> { stated = track.substringAfterLast('.') to 0; open(source, base(source).protocolAndHost() + track) }
             SourceKind.SUBSONIC -> {
                 // "raw" is the server's own file, untouched. Anything else asks it to make a smaller one.
@@ -169,8 +136,7 @@ class Sources(private val secure: SecureStore, private val list: () -> List<Musi
 
     /** The same recording as [wanted] in one of the sources, for playing a YouTube song in better quality. */
     suspend fun match(wanted: Song): Song? {
-        // The archive holds concerts, never the record that was asked for.
-        val own = active().filter { it.kind != SourceKind.ARCHIVE }.ifEmpty { return null }
+        val own = active().ifEmpty { return null }
         val found = runCatching { search("${wanted.title} ${wanted.artist}", own) }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
         return found.firstOrNull { same(wanted, it) }
     }
@@ -280,14 +246,6 @@ class Sources(private val secure: SecureStore, private val list: () -> List<Musi
 
     companion object {
         private const val TAG = "Sources"
-        /** Built in, and on until the listener says otherwise. */
-        val ARCHIVE = MusicSource("archive", SourceKind.ARCHIVE, "Internet Archive", "https://archive.org")
-
-        /** "3:45", "1:02:03" or "225.4", in milliseconds. */
-        internal fun length(text: String?): Long {
-            val parts = text?.split(':')?.map { it.toDoubleOrNull() ?: return 0 } ?: return 0
-            return (parts.fold(0.0) { sum, part -> sum * 60 + part } * 1000).toLong()
-        }
         private val AUDIO = setOf("flac", "alac", "wav", "aif", "aiff", "m4a", "mp3", "ogg", "opus", "aac")
         private const val PROPFIND = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"""
 
@@ -343,7 +301,6 @@ class Sources(private val secure: SecureStore, private val list: () -> List<Musi
         private fun escape(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
         private fun URL.protocolAndHost() = "$protocol://$host${if (port > 0) ":$port" else ""}"
         private fun JsonObject.text(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull
-        private fun JsonObject.first(name: String) = text(name) ?: (this[name] as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull }
         private fun JsonObject.flag(name: String) = text(name).let { it == "true" || it == "1" }
         private fun JsonObject.obj(name: String) = this[name] as? JsonObject ?: JsonObject(emptyMap())
         private fun JsonObject.list(name: String) = (this[name] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()

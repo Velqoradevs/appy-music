@@ -30,13 +30,7 @@ class SourcesTest {
         assertFalse(Sources.same(wanted, song("Blinding Lights", "Somebody Else", 200)))
     }
 
-    @Test fun lengthsComeInSeveralShapes() = assertEquals(listOf(225_000L, 3_723_000L, 225_400L, 0L, 0L), listOf("3:45", "1:02:03", "225.4", null, "x").map(Sources::length))
-
-    @Test fun theArchiveIsThereFromTheStart() {
-        val fresh = com.halo.music.library.Settings()
-        assertEquals(listOf(Sources.ARCHIVE), fresh.everySource)
-        assertTrue(fresh.copy(online = false).everySource.isEmpty() && fresh.copy(freeLossless = false).everySource.isEmpty())
-    }
+    @Test fun nothingIsBuiltIn() = assertTrue(com.halo.music.library.Settings().sources.isEmpty())
 
     @Test fun filesAreKnownByTheirFirstBytes() {
         fun of(vararg b: Int) = File.createTempFile("sniff", null).run { writeBytes(ByteArray(12) { i -> b.getOrElse(i) { 0 }.toByte() }); Sources.sniff(this).also { delete() } }

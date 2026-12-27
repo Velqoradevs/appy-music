@@ -130,7 +130,7 @@ private typealias Song = AppyMusic.Song
     func testLocalOnlyContactsNothing() async throws {
         Web.allow(false)
         defer { Web.allow(true) }
-        for work: () async throws -> Void in [{ _ = try await YouTubeMusic.search("a") }, { _ = try await Archive.search("a b") }, { _ = try await PlaylistLink.read("https://www.deezer.com/en/album/302127") },
+        for work: () async throws -> Void in [{ _ = try await YouTubeMusic.search("a") }, { try await Subsonic.test(Server(name: "a", url: "http://localhost:8123", user: "test")) }, { _ = try await PlaylistLink.read("https://www.deezer.com/en/album/302127") },
             { _ = try await YouTubeMusic.address(Song(id: "yt:x", title: "", artist: "", album: "", duration: 0), light: false) }] {
             do { try await work(); XCTFail("went online") } catch { XCTAssertTrue(error.localizedDescription.contains("Local Music Only"), error.localizedDescription) }
         }
@@ -148,7 +148,7 @@ private typealias Song = AppyMusic.Song
         SignedPlayer.on.withLock { $0 += 1 }
         defer { SignedPlayer.on.withLock { $0 -= 1 } }
         XCTAssertTrue(SignedPlayer.canInit(with: player))
-        for other in ["https://evil.example/youtubei/v1/player", "http://www.youtube.com/youtubei/v1/player", "https://www.youtube.com/watch?v=1", "https://archive.org/"] {
+        for other in ["https://evil.example/youtubei/v1/player", "http://www.youtube.com/youtubei/v1/player", "https://www.youtube.com/watch?v=1", "https://example.org/"] {
             XCTAssertFalse(SignedPlayer.canInit(with: URLRequest(url: URL(string: other)!)), other)
         }
     }
@@ -222,8 +222,6 @@ private typealias Song = AppyMusic.Song
     }
 
     func testWebSources() async throws {
-        let live = try await Archive.search("jack johnson banana pancakes")
-        XCTAssertTrue(live.contains { $0.title.localizedCaseInsensitiveContains("banana pancakes") })
         let songs = try await YouTubeMusic.search("daft punk instant crush")
         XCTAssertFalse(songs.isEmpty)
         XCTAssertTrue(songs.allSatisfy { $0.art?.hasPrefix("https://") == true }, "covers are missing")
@@ -241,8 +239,14 @@ private typealias Song = AppyMusic.Song
         store.settings.online = true
         store.settings.highQuality = false
         let fetcher = Fetcher(store: store)
-        let songs = Array(try await Archive.search("jack johnson banana pancakes").prefix(2))
-        XCTAssertFalse(songs.isEmpty)
+        let server = Server(name: "Test Server", url: "http://localhost:8123", user: "test")
+        Secrets.set("server-" + server.id, "wrong")
+        do { try await Subsonic.test(server); XCTFail("a wrong password was let in") } catch { XCTAssertEqual(error.localizedDescription, "Wrong username or password") }
+        Secrets.set("server-" + server.id, "sesame")
+        defer { Secrets.set("server-" + server.id, nil) }
+        store.settings.servers = [server]
+        let songs = try await Subsonic.search(server, "test band")
+        XCTAssertEqual(songs.count, 2)
         fetcher.keepAll(songs)
         XCTAssertTrue(fetcher.isBusy)
         for _ in 0..<150 where fetcher.isBusy { try await Task.sleep(for: .seconds(1)) }

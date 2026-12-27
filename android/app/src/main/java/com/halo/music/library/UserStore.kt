@@ -157,8 +157,6 @@ data class Settings(
     val downloadQuality: Int = 1,
     val downloadOnWifiOnly: Boolean = false,
     val sources: List<com.halo.music.online.MusicSource> = emptyList(),
-    /** The Internet Archive's free FLAC recordings, which need no setting up. */
-    val freeLossless: Boolean = true,
     /** 0 none, 1 HTTP, 2 SOCKS5. */
     val proxyKind: Int = 0,
     val proxyHost: String = "",
@@ -221,9 +219,6 @@ data class Settings(
 
     /** Switching glass on brings back the bar that is made of it, or little would seem to change. Off, that same bar turns solid. */
     fun withGlass(on: Boolean) = copy(glassMode = if (!on) 2 else if (glassMode == 2) 0 else glassMode, dock = if (on && (dock == 1 || dock == 3)) 0 else dock)
-
-    /** The listener's sources, and the one that is built in. */
-    val everySource get() = sources + listOfNotNull(com.halo.music.online.Sources.ARCHIVE.takeIf { freeLossless && online })
 
     fun withEffects(on: Boolean) = withGlass(on).copy(
         blurEdges = on, reduceMotion = !on, movingBackdrop = on, beatPulse = on,

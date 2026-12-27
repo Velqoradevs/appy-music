@@ -2,7 +2,7 @@ import CryptoKit
 import Network
 import SwiftUI
 
-/// A song, wherever it lives. The id says where: "file:", "yt:", "ia:" or "sub:<server>:".
+/// A song, wherever it lives. The id says where: "file:", "yt:" or "sub:<server>:".
 struct Song: Codable, Hashable, Identifiable {
     let id: String
     var title: String
@@ -64,7 +64,6 @@ struct Settings: Codable, Equatable {
     var coverPulse = true
     var icon = ""
     var highQuality = true
-    var archive = true
     var servers: [Server] = []
     /// Off, only the songs on this iPhone play and the app contacts nothing.
     var online = true

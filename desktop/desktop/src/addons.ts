@@ -1,4 +1,3 @@
-import { ARCHIVE_HOST, archiveAnswer } from './archive';
 import { app, net, protocol, safeStorage, type CustomScheme } from 'electron';
 import crypto, { type KeyObject } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -345,15 +344,6 @@ async function addonFetch(params: AddonFetchParams): Promise<AddonFetchResult> {
     throw new AddonError('That is not a usable address', 'forbidden');
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new AddonError('Addons are reached over HTTP(S)', 'forbidden');
-
-  if (url.hostname === ARCHIVE_HOST) {
-    const answer = await archiveAnswer(url, async (address) => {
-      const response = await net.fetch(address, { headers: { Accept: 'application/json', 'User-Agent': USER_AGENT() }, credentials: 'omit', signal: AbortSignal.timeout(30_000) });
-      if (!response.ok) throw new AddonError(`The Internet Archive answered ${response.status}`, 'network');
-      return (await response.json()) as unknown;
-    });
-    return { status: answer.status, headers: { 'content-type': 'application/json' }, body: JSON.stringify(answer.body), bodyEncoding: 'text', url: url.toString(), authed: false };
-  }
 
   let auth = params.auth === true;
   let authRetries = 0;

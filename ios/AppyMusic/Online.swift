@@ -68,49 +68,6 @@ private func find(_ key: String, in value: Any) -> [JSON] {
     return object.sorted { $0.key < $1.key }.flatMap { find(key, in: $0.value) }
 }
 
-/// Concerts and albums the Internet Archive gives away as FLAC, with their artists' leave.
-enum Archive {
-    static func search(_ query: String) async throws -> [Song] {
-        let words = plain(query).split(separator: " ").map(String.init)
-        guard !words.isEmpty else { return [] }
-        let ask = "(\(words.joined(separator: " AND "))) AND mediatype:(audio OR etree) AND collection:(etree OR netlabels) AND format:Flac"
-        let url = try Web.url("https://archive.org/advancedsearch.php", ["q": ask, "fl[]": "identifier", "sort[]": "downloads desc", "rows": "8", "output": "json"])
-        let ids = try await Web.json(URLRequest(url: url), "The Internet Archive").obj("response").list("docs").compactMap { $0.text("identifier") }
-        let lists = await withTaskGroup(of: (Int, [(Song, Bool)]).self) { group in
-            for (i, id) in ids.enumerated() { group.addTask { (i, (try? await songs(id, words)) ?? []) } }
-            return await group.reduce(into: [Int: [(Song, Bool)]]()) { $0[$1.0] = $1.1 }
-        }
-        let ordered = ids.indices.map { lists[$0] ?? [] }
-        // Songs that were asked for by name come first, then a few from each recording.
-        return ordered.flatMap { $0.filter(\.1).map(\.0) } + ordered.flatMap { $0.filter { !$0.1 }.prefix(5).map(\.0) }
-    }
-
-    private static func songs(_ id: String, _ words: [String]) async throws -> [(Song, Bool)] {
-        let item = try await Web.json(URLRequest(url: Web.url("https://archive.org/metadata/\(id)")), "The Internet Archive")
-        let about = item.obj("metadata")
-        if about.text("access-restricted-item") == "true" { return [] }
-        let artist = about.text("creator") ?? "Internet Archive"
-        let names = Set(plain(artist).split(separator: " ").map(String.init))
-        let asked = words.filter { !names.contains($0) }
-        return item.list("files").filter { ($0.text("name") ?? "").lowercased().hasSuffix(".flac") && $0.text("private") != "true" }.enumerated().map { i, f in
-            let name = f.text("name")!
-            let title = f.text("title") ?? Library.named(name).title
-            let length = (f.text("length") ?? "").split(separator: ":").compactMap { Double($0) }.reduce(0) { $0 * 60 + $1 }
-            let song = Song(id: "ia:\(id)/\(name)", title: title, artist: artist, album: about.text("title") ?? "", duration: length, track: i + 1, art: "https://archive.org/services/img/\(id)")
-            return (song, !asked.isEmpty && asked.allSatisfy { plain(title).contains($0) })
-        }
-    }
-
-    static func address(_ song: Song, light: Bool) throws -> [URL] {
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "+;?#")
-        let path = song.rest.addingPercentEncoding(withAllowedCharacters: allowed) ?? song.rest
-        let flac = try Web.url("https://archive.org/download/" + path)
-        // Most recordings have an MP3 beside each FLAC, for when data matters more.
-        return light ? [try Web.url("https://archive.org/download/" + path.dropLast(5) + ".mp3"), flac] : [flac]
-    }
-}
-
 /// Navidrome, Airsonic, Gonic and anything else that speaks Subsonic.
 enum Subsonic {
     static func url(_ server: Server, _ method: String, _ extra: KeyValuePairs<String, String> = [:]) throws -> URL {
@@ -466,11 +423,8 @@ enum YouTubeMusic {
                 }
             }
         } else {
-            var addresses: [URL]
-            if song.id.hasPrefix("ia:") { addresses = try Archive.address(song, light: light) } else {
-                guard let (server, id) = Subsonic.parts(song.id, servers) else { throw Failure("Its server has been removed") }
-                addresses = [try Subsonic.url(server, "stream", light ? ["id": id, "maxBitRate": "128", "format": "mp3"] : ["id": id, "format": "raw"])]
-            }
+            guard let (server, id) = Subsonic.parts(song.id, servers) else { throw Failure("Its server has been removed") }
+            var addresses = [try Subsonic.url(server, "stream", light ? ["id": id, "maxBitRate": "128", "format": "mp3"] : ["id": id, "format": "raw"])]
             while true {
                 do { try await whole(addresses.removeFirst(), to: part); break } catch { if addresses.isEmpty { throw error } }
             }

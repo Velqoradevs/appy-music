@@ -140,6 +140,9 @@ async function waitForBridge(): Promise<ReturnType<typeof getBridge>> {
 
 let loading: Promise<void> | null = null;
 
+/** A source 1.1.0 came with. It is gone, and so is what it left in the saved list. */
+const RETIRED = 'internet-archive';
+
 /** Reads the stored list once; every reader awaits this. */
 export function ensureAddonsLoaded(): Promise<void> {
   if (!config.desktop) return Promise.resolve();
@@ -149,7 +152,7 @@ export function ensureAddonsLoaded(): Promise<void> {
       const answer = bridge ? await bridge.call('addon.loadSources', {}) : { sources: null };
       const sources = (answer.sources ?? []).flatMap((raw) => {
         const s = raw as Partial<AddonConfig>;
-        return s && typeof s.id === 'string' && typeof s.baseUrl === 'string'
+        return s && typeof s.id === 'string' && typeof s.baseUrl === 'string' && s.id !== RETIRED
           ? [
               {
                 id: s.id,
@@ -165,12 +168,6 @@ export function ensureAddonsLoaded(): Promise<void> {
           : [];
       });
       useAddons.setState({ sources, loaded: true });
-      // A first run starts with the Internet Archive's free FLAC, which the app answers for itself (desktop/src/archive.ts).
-      if (bridge && answer.sources === null) {
-        publish([
-          { id: 'internet-archive', label: 'Internet Archive (free FLAC)', baseUrl: 'https://archive.appymusic.local', enabled: true, qualityOptions: [], pickedQuality: null, bitchordAuth: false, downloadsAllowed: true },
-        ]);
-      }
     } catch (error) {
       trackLog.w(`addons: couldn’t read the saved list: ${String(error)}`);
       useAddons.setState({ loaded: true });

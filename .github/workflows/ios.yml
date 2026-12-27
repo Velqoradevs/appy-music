@@ -139,7 +139,8 @@ jobs:
           xcrun simctl boot "$UDID" &
           (python3 -m venv /tmp/py && /tmp/py/bin/pip -q install numpy && /tmp/py/bin/python tools/make_songs.py "$APPY_SEED" && mkdir -p "$APPY_SEED/other" && cp tools/fragmented.m4a "$APPY_SEED/other/")
           case "${{ matrix.suite }}" in *testScreens) /tmp/py/bin/pip -q install mutagen && /tmp/py/bin/python tools/make_shots.py /tmp/appy-shots;; esac
-          wait; xcrun simctl bootstatus "$UDID" -b > /dev/null
+          case "${{ matrix.suite }}" in *testWeb|*AppyTests) nohup python3 tools/server.py "$APPY_SEED" > server.log 2>&1 & ;; esac
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
           xcrun simctl ui "$UDID" appearance dark
       - name: Use it
