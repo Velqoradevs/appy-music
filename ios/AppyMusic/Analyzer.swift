@@ -106,6 +106,13 @@ let log = Logger(subsystem: "com.appy.music", category: "automix")
         // Pass 2: the beat and vocal models over the opening and the ending, which is all a mix reads.
         var pieces: [Measured.Piece] = []
         for span in engine.spans(duration: duration, span: AppyNative.span) {
+            // A rest after each pass, as part of how long it took, lets the phone cool. On a hot one it waits, though never for good: a mix may be due.
+            let began = CACurrentMediaTime()
+            defer {
+                Thread.sleep(forTimeInterval: min(2.5, (CACurrentMediaTime() - began) * 0.5))
+                var waited = 0
+                while Heat.high, waited < 45 { Thread.sleep(forTimeInterval: 1); waited += 1 }
+            }
             autoreleasepool {
                 file.framePosition = AVAudioFramePosition(span.start * rate)
                 guard let part = read(file, frames: AVAudioFrameCount((span.end - span.start) * rate)), Double(part.frameLength) > rate else { return }

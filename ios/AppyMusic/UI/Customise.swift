@@ -104,6 +104,7 @@ struct Customise: View {
                     HStack { Text("Colour"); Spacer(); ForEach(Settings.accents.indices, id: \.self) { i in
                         Button { store.settings.accent = i } label: { Circle().fill(Settings.accents[i].1).frame(width: 26).overlay { if store.settings.accent == i { Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white) } } }.buttonStyle(.plain).accessibilityLabel(Settings.accents[i].0)
                     } }
+                    Toggle("Full Cover in the Player", isOn: $store.settings.fullCover)
                     Picker("Behind the Player", selection: $store.settings.backdrop) { Text("Blurred Cover").tag(0); Text("Its Colour").tag(1); Text("Black").tag(2) }
                 }
         }.navigationTitle("Appearance").navigationBarTitleDisplayMode(.inline)

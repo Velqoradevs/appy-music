@@ -176,5 +176,16 @@ final class TourTests: XCTestCase {
         sleep(1)
         XCTAssertTrue(app.buttons["mini"].isHittable)
         shot("42-closed")
+        openPlayer()
+        sleep(1)
+        shot("43-full-cover")
+        app.buttons["Lyrics"].firstMatch.tap()
+        shot("44-cover-gliding")
+        sleep(1)
+        shot("45-lyrics")
+        app.buttons["Lyrics"].firstMatch.tap()
+        sleep(1)
+        shot("46-cover-again")
+        XCTAssertTrue(app.staticTexts["elapsed"].exists, "the player went away")
     }
 }

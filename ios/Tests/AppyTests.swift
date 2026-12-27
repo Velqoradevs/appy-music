@@ -196,6 +196,30 @@ private typealias Song = AppyMusic.Song
         XCTAssertGreaterThan(words?.lines.count ?? 0, 5)
     }
 
+    /// A list is kept whole, stays kept for the next start, plays from the phone, and can be let go again.
+    @MainActor func testDownloadsStay() async throws {
+        let store = Store(file: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".json"))
+        store.settings.online = true
+        store.settings.highQuality = false
+        let fetcher = Fetcher(store: store)
+        let songs = Array(try await Archive.search("jack johnson banana pancakes").prefix(2))
+        XCTAssertFalse(songs.isEmpty)
+        fetcher.keepAll(songs)
+        XCTAssertTrue(fetcher.isBusy)
+        for _ in 0..<150 where fetcher.isBusy { try await Task.sleep(for: .seconds(1)) }
+        XCTAssertFalse(fetcher.isBusy, "still busy: \(fetcher.problem ?? "-")")
+        let next = Fetcher(store: store)
+        next.resume()
+        for song in songs {
+            XCTAssertTrue(next.isKept(song), "\(song.title) is not kept")
+            XCTAssertEqual(next.file(song)?.deletingLastPathComponent().lastPathComponent, "kept")
+            XCTAssertTrue(store.data.kept.contains { $0.id == song.id })
+            next.forget(song)
+            XCTAssertFalse(next.isKept(song))
+        }
+        XCTAssertTrue(store.data.kept.isEmpty)
+    }
+
     /// YouTube often refuses data centres, where this runs, so a refusal is reported rather than failed.
     func testYouTubePlays() async throws {
         let song = Song(id: "yt:khnokW3Mw24", title: "Instant Crush", artist: "Daft Punk", album: "", duration: 338)

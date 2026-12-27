@@ -1,4 +1,5 @@
 import CryptoKit
+import Network
 import SwiftUI
 
 /// A song, wherever it lives. The id says where: "file:", "yt:", "ia:" or "sub:<server>:".
@@ -53,6 +54,8 @@ struct Settings: Codable, Equatable {
     /// Now Playing's background: 0 the cover, blurred, 1 its colour, 2 black.
     var backdrop = 0
     var movingBackdrop = true
+    /// The cover edge to edge at the top of the player, melting into its own blur.
+    var fullCover = true
     var wordLyrics = true
     var lyricBlur = true
     var glass = true
@@ -81,6 +84,9 @@ struct Saved: Codable {
     var settings = Settings()
     var liked: [Song] = []
     var recent: [Song] = []
+    /// Songs kept for when there is no internet, and those still on their way.
+    var kept: [Song] = []
+    var coming: [Song] = []
     var playlists: [Playlist] = []
     var plays: [String: Int] = [:]
     var queue: [Song] = []
@@ -145,6 +151,7 @@ enum Folders {
     static let music = URL.documentsDirectory
     static let covers = made(support.appending(path: "covers"))
     static let kept = made(support.appending(path: "kept"))
+    static let keptCovers = made(support.appending(path: "kept-covers"))
     static let measured = made(support.appending(path: "measured"))
     static let streamed = made(URL.cachesDirectory.appending(path: "songs"))
 }
@@ -153,6 +160,18 @@ struct Failure: LocalizedError {
     let text: String
     init(_ text: String) { self.text = text }
     var errorDescription: String? { text }
+}
+
+/// Whether there is a way out to the internet at all.
+enum Net {
+    nonisolated(unsafe) private static let monitor: NWPathMonitor = { let m = NWPathMonitor(); m.start(queue: .global(qos: .utility)); return m }()
+    static func begin() { _ = monitor }
+    static var connected: Bool { monitor.currentPath.status != .unsatisfied }
+}
+
+/// How warm the phone is, for work that can wait.
+enum Heat {
+    static var high: Bool { ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue }
 }
 
 enum Secrets {

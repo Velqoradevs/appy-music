@@ -17,15 +17,25 @@ struct NowPlaying: View {
     @State private var home = Dock.shared.cover
     @State private var ambient = false
     enum Page { case cover, lyrics, queue }
+    /// The big cover becomes the small one over the lyrics, and grows back out of it.
+    @Namespace private var covers
 
     init(gone: @escaping () -> Void) { self.gone = gone }
 
     var body: some View {
         GeometryReader { screen in
             let height = screen.size.height + screen.safeAreaInsets.top + screen.safeAreaInsets.bottom
-            ZStack {
-                Backdrop(song: player.song).clipShape(.rect(cornerRadius: place > 0 ? 40 : 0, style: .continuous)).ignoresSafeArea()
-                content(height, screen.safeAreaInsets.top)
+            // Edge to edge only on a phone held upright; elsewhere it would push everything off the page.
+            let full = store.settings.fullCover && screen.size.width < height * 0.6
+            ZStack(alignment: .top) {
+                Backdrop(song: player.song, full: full && store.settings.backdrop == 0, reading: page != .cover).clipShape(.rect(cornerRadius: place > 0 ? 40 : 0, style: .continuous)).ignoresSafeArea()
+                if full, page == .cover {
+                    MixCover(full: true).matchedGeometryEffect(id: "cover", in: covers)
+                        .mask { LinearGradient(stops: Backdrop.foot((1 - place * 2.5).clamped), startPoint: .top, endPoint: .bottom) }
+                        .modifier(Fly(place: place, travel: height, top: screen.safeAreaInsets.top, dock: home))
+                        .padding(.top, -screen.safeAreaInsets.top).allowsHitTesting(false)
+                }
+                content(height, screen.safeAreaInsets.top, full)
             }
             .coordinateSpace(.named("page"))
             .offset(y: place * height)
@@ -52,19 +62,21 @@ struct NowPlaying: View {
         withAnimation(.interpolatingSpring(duration: 0.45, bounce: 0, initialVelocity: speed / max(0.2, 1 - place)), completionCriteria: .logicallyComplete) { place = 1 } completion: { gone() }
     }
 
-    private func content(_ travel: Double, _ top: Double) -> some View {
+    private func content(_ travel: Double, _ top: Double, _ full: Bool) -> some View {
         let fly = Fly(place: place, travel: travel, top: top, dock: home)
         return VStack(spacing: 0) {
             Capsule().fill(.white.opacity(0.4)).frame(width: 40, height: 5).padding(.top, 8).padding(.bottom, 10)
                 .frame(maxWidth: .infinity).contentShape(.rect).onTapGesture { close() }.accessibilityLabel("Close").accessibilityAddTraits(.isButton).accessibilityIdentifier("close")
             if page == .cover {
                 Spacer(minLength: 0)
-                MixCover().modifier(fly).padding(.horizontal, 28).zIndex(1)
+                // The full cover lies behind; this only keeps its room, so nothing below it moves.
+                if full { Color.clear.aspectRatio(1, contentMode: .fit).frame(maxWidth: 420).padding(.horizontal, 28) }
+                else { MixCover().matchedGeometryEffect(id: "cover", in: covers).modifier(fly).padding(.horizontal, 28).zIndex(1) }
                 Spacer(minLength: 0)
                 heading.padding(.horizontal, 28)
             } else {
                 HStack(spacing: 12) {
-                    Cover(song: player.song, corner: 8).frame(width: 56).modifier(fly).zIndex(1)
+                    Cover(song: player.song, corner: 8).matchedGeometryEffect(id: "cover", in: covers).frame(width: 56).modifier(fly).zIndex(1)
                     heading
                 }.padding(.horizontal, 24).padding(.bottom, 8)
                 if page == .lyrics { LyricsPage() } else { QueuePage() }
@@ -164,18 +176,19 @@ struct Press: ButtonStyle {
 
 /// The cover, which in a mix is slowly replaced by the next one.
 struct MixCover: View {
+    var full = false
     @Environment(Player.self) private var player
     @Environment(Store.self) private var store
     var body: some View {
         ZStack {
             if let mix = player.mix {
-                Cover(song: mix.from, corner: 16).scaleEffect(1 - 0.12 * mix.progress).opacity(1 - smooth(mix.progress)).blur(radius: 14 * mix.progress)
-                Cover(song: mix.to, corner: 16).scaleEffect(0.88 + 0.12 * mix.progress).opacity(smooth(mix.progress)).blur(radius: 14 * (1 - mix.progress))
-            } else { Cover(song: player.song, corner: 16) }
+                Cover(song: mix.from, corner: full ? 0 : 16).scaleEffect(1 - 0.12 * mix.progress).opacity(1 - smooth(mix.progress)).blur(radius: 14 * mix.progress)
+                Cover(song: mix.to, corner: full ? 0 : 16).scaleEffect(0.88 + 0.12 * mix.progress).opacity(smooth(mix.progress)).blur(radius: 14 * (1 - mix.progress))
+            } else { Cover(song: player.song, corner: full ? 0 : 16) }
         }
-        .frame(maxWidth: 420)
-        .shadow(color: .black.opacity(0.35), radius: 24, y: 14)
-        .scaleEffect(player.playing || !store.settings.coverPulse ? 1 : 0.84)
+        .frame(maxWidth: full ? .infinity : 420)
+        .shadow(color: .black.opacity(full ? 0 : 0.35), radius: 24, y: 14)
+        .scaleEffect(player.playing || full || !store.settings.coverPulse ? 1 : 0.84)
         .animation(.spring(duration: 0.5, bounce: 0.3), value: player.playing)
     }
     private func smooth(_ x: Double) -> Double { let t = min(1, max(0, (x - 0.2) / 0.6)); return t * t * (3 - 2 * t) }
@@ -183,6 +196,12 @@ struct MixCover: View {
 
 struct Backdrop: View {
     let song: Song?
+    /// Under an edge-to-edge cover: the same picture, blurred, just behind it and mirrored from its foot down.
+    var full = false
+    var reading = false
+    static func foot(_ share: Double) -> [Gradient.Stop] {
+        (0...8).map { i in let t = Double(i) / 8; return .init(color: .black.opacity(1 - share * t * t * t * (t * (t * 6 - 15) + 10)), location: i == 0 ? 0.54 : 0.54 + 0.46 * t) }
+    }
     @Environment(Store.self) private var store
     @State private var image: UIImage?
     @State private var tone = Color(white: 0.15)
@@ -194,9 +213,18 @@ struct Backdrop: View {
             case 1: LinearGradient(colors: [tone, tone.mix(with: .black, by: 0.6)], startPoint: .top, endPoint: .bottom)
             default:
                 Group {
-                    if let image {
+                    if let image, full {
+                        GeometryReader { g in
+                            VStack(spacing: 0) {
+                                Image(uiImage: image).resizable().interpolation(.high).frame(width: g.size.width, height: g.size.width)
+                                Image(uiImage: image).resizable().interpolation(.high).scaleEffect(y: -1).frame(width: g.size.width, height: max(0, g.size.height - g.size.width))
+                            }
+                        }
+                        .overlay { LinearGradient(stops: [.init(color: .black.opacity(0.2), location: 0), .init(color: .clear, location: 0.12), .init(color: .clear, location: 0.36), .init(color: .black.opacity(0.18), location: 0.56), .init(color: .black.opacity(0.36), location: 1)], startPoint: .top, endPoint: .bottom) }
+                        .overlay { Color.black.opacity(reading ? 0.2 : 0).animation(.smooth, value: reading) }
+                    } else if let image {
                         // Blurred once, when it was made, so drawing it costs next to nothing however it moves.
-                        TimelineView(.animation(minimumInterval: 1 / 30, paused: !store.settings.movingBackdrop)) { time in
+                        TimelineView(.animation(minimumInterval: 1 / 20, paused: !store.settings.movingBackdrop || Heat.high)) { time in
                             let t = store.settings.movingBackdrop ? time.date.timeIntervalSinceReferenceDate : 0
                             GeometryReader { g in
                                 let side = max(g.size.width, g.size.height)
@@ -209,7 +237,7 @@ struct Backdrop: View {
                             .clipped()
                         }
                     } else { LinearGradient(colors: Cover.colours(song), startPoint: .topLeading, endPoint: .bottomTrailing) }
-                }.overlay(.black.opacity(0.42))
+                }.overlay(.black.opacity(full ? 0.06 : 0.42))
             }
         }
         .animation(.smooth(duration: 1), value: image)
@@ -487,3 +515,5 @@ struct AmbientPage: View {
     }
     private var line: String { guard let lyrics, lyrics.timed else { return "" }; return lyrics.lines.last { $0.start <= player.position + 0.15 }?.text ?? "" }
 }
+
+private extension Double { var clamped: Double { min(1, max(0, self)) } }

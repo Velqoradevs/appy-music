@@ -51,7 +51,7 @@ targets:
         UIBackgroundModes: [audio]
         UIFileSharingEnabled: true
         # Lets animations run at 120 Hz on iPhones whose screen can.
-        CADisableMinimumFrameDurationOnPhone: true
+        CADisableMinimumFrameDurationOnPhone: false
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

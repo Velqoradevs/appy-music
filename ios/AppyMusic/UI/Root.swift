@@ -273,6 +273,7 @@ struct LibraryPage: View {
             List {
                 Section {
                     NavigationLink { SongList(title: "Favourites", songs: store.data.liked) } label: { Label("Favourites", systemImage: "star") }
+                    NavigationLink { DownloadsPage() } label: { Label("Downloads", systemImage: "arrow.down.circle") }
                     NavigationLink { Albums() } label: { Label("Albums", systemImage: "square.stack") }
                     NavigationLink { SongList(title: "Recently Played", songs: store.data.recent) } label: { Label("Recently Played", systemImage: "clock") }
                     if account.signedIn, store.settings.online { NavigationLink { YouTubePlaylists() } label: { Label("YouTube Music", systemImage: "play.rectangle") } }

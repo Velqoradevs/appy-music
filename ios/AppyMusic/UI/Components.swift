@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 
 /// Cover art: from the songs' own tags, or the web, kept small in memory.
@@ -9,7 +10,9 @@ import SwiftUI
         guard let art = song.art else { return nil }
         if let hit = cache.object(forKey: art as NSString) { return hit }
         let url: URL?
-        if art.hasPrefix("sub:") { url = Subsonic.parts(art, servers).flatMap { try? Subsonic.url($0.0, "getCoverArt", ["id": $0.1, "size": "800"]) } }
+        let kept = keptFile(art)
+        if !art.isEmpty, FileManager.default.fileExists(atPath: kept.path) { url = kept }
+        else if art.hasPrefix("sub:") { url = Subsonic.parts(art, servers).flatMap { try? Subsonic.url($0.0, "getCoverArt", ["id": $0.1, "size": "800"]) } }
         else if art.hasPrefix("http") { url = try? Web.url(art) }
         else { url = Folders.covers.appending(path: art) }
         guard let url else { return nil }
@@ -21,6 +24,13 @@ import SwiftUI
         }.value
         if let image { cache.setObject(image, forKey: art as NSString) }
         return image
+    }
+
+    static func keptFile(_ art: String) -> URL { Folders.keptCovers.appending(path: SHA256.hash(data: Data(art.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined() + ".jpg") }
+    /// Puts a downloaded song's cover away with it. A song without one is still a song.
+    static func keep(_ song: Song, _ servers: [Server]) async {
+        guard let art = song.art, art.hasPrefix("http") || art.hasPrefix("sub:"), let image = await load(song, servers) else { return }
+        try? image.jpegData(compressionQuality: 0.9)?.write(to: keptFile(art), options: .atomic)
     }
 }
 
@@ -94,7 +104,7 @@ struct SongMenu: View {
         }
         if song.isLocal { Button("Delete from iPhone", systemImage: "trash", role: .destructive) { library.delete(song) } }
         else if fetcher.isKept(song) { Button("Remove Download", systemImage: "xmark.circle") { fetcher.forget(song) } }
-        else { Button("Download", systemImage: "arrow.down.circle") { Task { do { try await fetcher.keep(song) } catch { player.trouble = error.localizedDescription } } } }
+        else { Button("Download", systemImage: "arrow.down.circle") { fetcher.keepAll([song]) } }
     }
 }
 
@@ -117,6 +127,8 @@ struct SongRow: View {
                         HStack(spacing: 4) {
                             if store.isLiked(song) { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.tint) }
                             if fetcher.isKept(song) { Image(systemName: "arrow.down.circle.fill").font(.caption2) }
+                            else if fetcher.arriving?.id == song.id { ProgressView().controlSize(.mini) }
+                            else if store.data.coming.contains(where: { $0.id == song.id }) { Image(systemName: "arrow.down.circle.dotted").font(.caption2) }
                             Text(song.artist).lineLimit(1)
                         }.font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -138,11 +150,68 @@ struct PlayButtons: View {
     let songs: [Song]
     @Environment(Player.self) private var player
     var body: some View {
+        VStack(spacing: 10) { buttons; DownloadButton(songs: songs) }
+            .listRowSeparator(.hidden).listRowBackground(Color.clear)
+    }
+    private var buttons: some View {
         HStack(spacing: 12) {
             Button { player.play(songs) } label: { Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity) }
             Button { if !player.shuffled { player.toggleShuffle() }; player.play(songs.shuffled()) } label: { Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity) }
         }
         .fontWeight(.semibold).buttonStyle(.bordered).controlSize(.large).buttonBorderShape(.capsule).disabled(songs.isEmpty)
-        .listRowSeparator(.hidden).listRowBackground(Color.clear)
+    }
+}
+
+/// Keeps a whole list on the phone, or lets it go again. Nothing for a list that was always here.
+struct DownloadButton: View {
+    let songs: [Song]
+    @Environment(Fetcher.self) private var fetcher
+    @Environment(Store.self) private var store
+    @State private var asking = false
+    var body: some View {
+        let online = songs.filter { !$0.isLocal }
+        if !online.isEmpty {
+            let waiting = Set(store.data.coming.map(\.id))
+            let here = online.filter(fetcher.isKept).count, coming = online.contains { waiting.contains($0.id) }
+            Button {
+                if coming || here == online.count { asking = true } else { fetcher.keepAll(online) }
+            } label: {
+                Label(coming ? "Downloading \(here) of \(online.count)" : here == online.count ? "Downloaded" : here > 0 ? "Download \(online.count - here) More" : "Download", systemImage: here == online.count ? "checkmark.circle" : "arrow.down.circle").frame(maxWidth: .infinity)
+            }
+            .fontWeight(.semibold).buttonStyle(.bordered).controlSize(.large).buttonBorderShape(.capsule).accessibilityIdentifier("download-all")
+            .confirmationDialog(coming ? "Stop downloading?" : "Remove these downloads?", isPresented: $asking, titleVisibility: .visible) {
+                if coming { Button("Stop", role: .destructive) { fetcher.stop() } } else { Button("Remove Downloads", role: .destructive) { online.forEach(fetcher.forget) } }
+            }
+        }
+    }
+}
+
+/// Everything that plays with no internet.
+struct DownloadsPage: View {
+    @Environment(Fetcher.self) private var fetcher
+    @Environment(Store.self) private var store
+    @Environment(Player.self) private var player
+    var body: some View {
+        let songs = store.data.kept.filter(fetcher.isKept)
+        List {
+            if fetcher.isBusy {
+                HStack {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(fetcher.problem ?? "Downloading \(min(fetcher.done + 1, fetcher.total)) of \(fetcher.total)").font(.subheadline.weight(.medium))
+                        if let song = fetcher.arriving { Text(song.title).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                        ProgressView(value: Double(fetcher.done), total: Double(max(1, fetcher.total)))
+                    }
+                    Button("Stop") { fetcher.stop() }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                }.listRowSeparator(.hidden)
+            }
+            if !songs.isEmpty {
+                PlayButtons(songs: songs)
+                Text("\(songs.count) songs, \(Fetcher.keptBytes >> 20) MB. Plays with no internet.").font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
+            }
+            ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in SongRow(song: song) { player.play(songs, from: i) } }
+                .onDelete { at in at.map { songs[$0] }.forEach(fetcher.forget) }
+        }
+        .listStyle(.plain).navigationTitle("Downloads")
+        .overlay { if songs.isEmpty, !fetcher.isBusy { ContentUnavailableView("Nothing downloaded yet", systemImage: "arrow.down.circle", description: Text("Tap Download on a playlist or album, or in any song's menu.")) } }
     }
 }

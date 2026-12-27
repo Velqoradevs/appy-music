@@ -334,6 +334,63 @@ enum YouTubeMusic {
 
     init(store: Store) { self.store = store }
 
+    // MARK: Kept for later
+
+    /// The song arriving now, how many of this run are here, and what went wrong last.
+    private(set) var arriving: Song?
+    private(set) var done = 0
+    private(set) var problem: String?
+    @ObservationIgnored private var work: Task<Void, Never>?
+    var isBusy: Bool { arriving != nil || !store.data.coming.isEmpty }
+    var total: Int { done + store.data.coming.count }
+
+    /// Finds what earlier versions kept, and carries on with what was not finished.
+    func resume() {
+        Net.begin()
+        let known = Set(store.data.kept.map(\.id))
+        var seen = known
+        let old = (store.data.liked + store.data.recent + store.data.playlists.flatMap(\.songs)).filter { !$0.isLocal && seen.insert($0.id).inserted && Fetcher.inside(Folders.kept, $0) != nil }
+        if !old.isEmpty { store.data.kept += old }
+        if !store.data.coming.isEmpty, store.settings.online { run() }
+    }
+
+    /// Keeps all of `songs`, one after another, on beyond the page that asked.
+    func keepAll(_ songs: [Song]) {
+        var seen = Set(store.data.coming.map(\.id))
+        let fresh = songs.filter { !$0.isLocal && !isKept($0) && seen.insert($0.id).inserted }
+        guard !fresh.isEmpty else { return }
+        if !isBusy { done = 0 }
+        problem = nil
+        store.data.coming += fresh
+        run()
+    }
+
+    private func run() {
+        guard work == nil else { return }
+        work = Task {
+            var tries = 0
+            while let song = store.data.coming.first, !Task.isCancelled {
+                arriving = song
+                do {
+                    try await keep(song)
+                    store.data.coming.removeAll { $0.id == song.id }
+                    done += 1; tries = 0; problem = nil
+                } catch {
+                    if Task.isCancelled { break }
+                    // No network stops every song alike. They stay in line until it is back.
+                    if !Net.connected { problem = "Waiting for the internet"; try? await Task.sleep(for: .seconds(8)); continue }
+                    tries += 1
+                    if tries >= 2 { problem = "\(song.title) could not be downloaded"; store.data.coming.removeAll { $0.id == song.id }; tries = 0 }
+                }
+            }
+            arriving = nil
+            work = nil
+        }
+    }
+
+    /// Stops what is on its way. What has arrived stays.
+    func stop() { work?.cancel(); work = nil; arriving = nil; store.data.coming = []; problem = nil }
+
     private static func inside(_ folder: URL, _ song: Song) -> URL? {
         ["flac", "mp3", "m4a", "wav", "aiff"].lazy.map { folder.appending(path: song.fileName + "." + $0) }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
@@ -365,13 +422,17 @@ enum YouTubeMusic {
 
     func keep(_ song: Song) async throws {
         let from = try await fetch(song)
-        guard from.deletingLastPathComponent().lastPathComponent != "kept" else { return }
-        try FileManager.default.moveItem(at: from, to: Folders.kept.appending(path: from.lastPathComponent))
+        if from.deletingLastPathComponent().lastPathComponent != "kept" { try FileManager.default.moveItem(at: from, to: Folders.kept.appending(path: from.lastPathComponent)) }
+        await Covers.keep(song, store.settings.servers)
+        if !store.data.kept.contains(where: { $0.id == song.id }) { store.data.kept.insert(song, at: 0) }
         changes += 1
     }
     func forget(_ song: Song) {
         if let url = Fetcher.inside(Folders.kept, song) { try? FileManager.default.removeItem(at: url); changes += 1 }
+        store.data.kept.removeAll { $0.id == song.id }
+        if let art = song.art, !store.data.kept.contains(where: { $0.art == art }) { try? FileManager.default.removeItem(at: Covers.keptFile(art)) }
     }
+    static var keptBytes: Int { ((try? FileManager.default.contentsOfDirectory(at: Folders.kept, includingPropertiesForKeys: [.fileSizeKey])) ?? []).reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) } }
 
     private static func files() -> [(URL, Int, Date)] {
         let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]

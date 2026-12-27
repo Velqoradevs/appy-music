@@ -45,5 +45,6 @@ import SwiftUI
         }
         #endif
         await library.scan()
+        fetcher.resume()
     }
 }

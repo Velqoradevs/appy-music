@@ -180,6 +180,12 @@ import SwiftUI
             } catch {
                 guard !Task.isCancelled, current == item else { return }
                 loading = false
+                // With no internet the queue goes on with the next song that is on the phone.
+                if play, !Net.connected, let to = queue.indices.first(where: { $0 > index && fetcher.isReady(queue[$0].song) }) {
+                    index = to
+                    start(at: 0, play: true)
+                    return
+                }
                 trouble = "\(item.song.title): \(error.localizedDescription)"
                 log.error("Could not play \(item.song.title, privacy: .public): \(error.localizedDescription, privacy: .public)")
                 playing = false
