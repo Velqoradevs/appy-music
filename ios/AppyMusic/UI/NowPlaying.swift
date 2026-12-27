@@ -514,11 +514,12 @@ struct AmbientPage: View {
                 TimelineView(.everyMinute) { time in Text(time.date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute()).font(.system(size: 88, weight: .semibold, design: .rounded)).monospacedDigit() }
                 Cover(song: player.song, corner: 18).frame(maxWidth: 280)
                 VStack(spacing: 3) { Text(player.song?.title ?? "").font(.title3.bold()).lineLimit(1); Text(player.song?.artist ?? "").foregroundStyle(.white.opacity(0.55)).lineLimit(1) }
-                Text(line).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3).frame(height: 96, alignment: .top).contentTransition(.opacity).animation(.smooth, value: line)
+                Text(line).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.8).frame(height: 96, alignment: .top).contentTransition(.opacity).animation(.smooth, value: line)
             }
             .foregroundStyle(.white.opacity(0.88)).padding(36)
             // Creeps, so nothing stays lit in one place all night.
-            .offset(x: drift ? 10 : -10, y: drift ? -16 : 16).animation(.linear(duration: 90).repeatForever(autoreverses: true), value: drift)
+            // Only the creep is slow: the words around it have to be in their places at once.
+            .animation(.linear(duration: 90).repeatForever(autoreverses: true)) { $0.offset(x: drift ? 10 : -10, y: drift ? -16 : 16) }
         }
         .background(.black).contentShape(.rect).onTapGesture { dismiss() }.statusBarHidden().persistentSystemOverlays(.hidden).accessibilityIdentifier("ambient")
         .onAppear { drift = true; bright = UIScreen.main.brightness; UIScreen.main.brightness = min(bright, 0.3); UIApplication.shared.isIdleTimerDisabled = true }
