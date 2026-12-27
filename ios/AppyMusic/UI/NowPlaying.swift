@@ -32,6 +32,8 @@ struct NowPlaying: View {
                 Backdrop(song: player.song, full: full && store.settings.backdrop == 0, reading: page != .cover).clipShape(.rect(cornerRadius: place > 0 ? 40 : 0, style: .continuous)).ignoresSafeArea()
                 if full, page == .cover {
                     MixCover(full: true).matchedGeometryEffect(id: "cover", in: covers)
+                        // The clock lies on the cover itself, and has to be seen on a white one too.
+                        .overlay { LinearGradient(stops: [.init(color: .black.opacity(0.45 * (1 - place)), location: 0), .init(color: .black.opacity(0.26 * (1 - place)), location: 0.08), .init(color: .clear, location: 0.22)], startPoint: .top, endPoint: .bottom) }
                         .mask { LinearGradient(stops: Backdrop.foot((1 - place * 2.5).clamped), startPoint: .top, endPoint: .bottom) }
                         .modifier(Fly(place: place, travel: height, top: screen.safeAreaInsets.top, dock: home))
                         .padding(.top, -screen.safeAreaInsets.top).allowsHitTesting(false)
@@ -231,7 +233,7 @@ struct Backdrop: View {
                             }
                         }
                         .overlay { LinearGradient(stops: [.init(color: .black.opacity(0.2), location: 0), .init(color: .clear, location: 0.12), .init(color: .clear, location: 0.36), .init(color: .black.opacity(0.18), location: 0.56), .init(color: .black.opacity(0.36), location: 1)], startPoint: .top, endPoint: .bottom) }
-                        .overlay { Color.black.opacity(reading ? 0.2 : 0).animation(.smooth, value: reading) }
+                        .overlay { Color.black.opacity(reading ? 0.48 : 0).animation(.smooth, value: reading) }
                     } else if let image {
                         // Blurred once, when it was made, so drawing it costs next to nothing however it moves.
                         TimelineView(.animation(minimumInterval: 1 / 20, paused: !store.settings.movingBackdrop || Heat.high)) { time in

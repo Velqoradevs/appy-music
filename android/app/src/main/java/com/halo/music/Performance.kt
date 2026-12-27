@@ -41,6 +41,21 @@ class Easing(start: Int, private val floor: Int = 0) {
     companion object { const val MOST = 3 }
 }
 
+/** How warm the phone says it is: 0 not at all, 2 and up when it has begun to hold itself back. */
+class Heat(context: Context) {
+    private val _level = MutableStateFlow(0)
+    val level: StateFlow<Int> = _level
+    /** Warm enough that everything that can wait should. */
+    val high get() = _level.value >= 2
+    init {
+        if (Build.VERSION.SDK_INT >= 29) runCatching {
+            val power = context.getSystemService(android.os.PowerManager::class.java)
+            _level.value = power.currentThermalStatus
+            power.addThermalStatusListener { _level.value = it }
+        }
+    }
+}
+
 /** Auto Optimise: watches real frames, and says how many effects this phone can afford right now. */
 class Performance(private val context: Context) {
     private val kept = context.getSharedPreferences("performance", Context.MODE_PRIVATE)

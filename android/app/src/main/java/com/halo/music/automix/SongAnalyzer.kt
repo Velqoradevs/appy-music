@@ -45,7 +45,27 @@ class SongAnalyzer(private val context: Context) {
     private val restored = ConcurrentHashMap.newKeySet<String>()
 
     private val power get() = com.halo.music.HaloApp.get().store.data.value.settings.automixPower
-    private val threads = { when (power) { 0 -> 1; 2 -> Runtime.getRuntime().availableProcessors().coerceIn(1, 4); else -> (Runtime.getRuntime().availableProcessors() / 3).coerceIn(1, 3) } }
+    /**
+     * Waits while the screen is being touched or a page is still gliding. Measuring a song can fill a core for
+     * minutes, and on most phones that is the very core the screen needs. Asked before every pass of a model,
+     * each of which takes a second or more. Never for long: a mix that is due still has to be ready.
+     */
+    private fun standAside() {
+        var waited = 0
+        while (android.os.SystemClock.uptimeMillis() - com.halo.music.HaloApp.touchedAt < 1_400 && waited < 12_000) { Thread.sleep(100); waited += 100 }
+        // A rest after each pass, as part of how long it took, lets the processor cool instead of heating the phone.
+        val now = android.os.SystemClock.uptimeMillis()
+        val busy = now - passAt - waited
+        if (busy in 200..20_000) Thread.sleep((busy * when (power) { 0 -> 1.0; 2 -> 0.0; else -> 0.6 }).toLong().coerceAtMost(3_500))
+        // On a warm phone it waits for longer, but a mix that is due is not given up.
+        val app = com.halo.music.HaloApp.get()
+        var cooling = 0
+        while (app.heat.high && app.store.data.value.settings.stayCool && cooling < 45_000) { Thread.sleep(1_000); cooling += 1_000 }
+        passAt = android.os.SystemClock.uptimeMillis()
+    }
+    private var passAt = 0L
+
+    private val threads = { standAside(); when (power) { 0 -> 1; 2 -> Runtime.getRuntime().availableProcessors().coerceIn(1, 4); else -> (Runtime.getRuntime().availableProcessors() / 3).coerceIn(1, 3) } }
     private val beats = BeatTracker({ modelPath(BeatTracker.MODEL_ASSET) }, threads)
     private val vocals = VocalTracker({ modelPath(VocalTracker.MODEL_ASSET) }, threads)
 
@@ -117,7 +137,9 @@ class SongAnalyzer(private val context: Context) {
             while (true) {
                 val (song, urgent) = synchronized(soon) {
                     val next = soon.removeFirstOrNull()
-                    val bulk = if (next == null) later.firstOrNull()?.also(later::remove) else null
+                    // The rest of the library can wait for a cool phone. The next song played starts this again.
+                    val warm = com.halo.music.HaloApp.get().heat.high
+                    val bulk = if (next == null && !warm) later.firstOrNull()?.also(later::remove) else null
                     if (next == null && bulk == null) working = false
                     (next ?: bulk) to (next != null)
                 }

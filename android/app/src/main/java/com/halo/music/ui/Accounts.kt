@@ -195,6 +195,7 @@ fun YouTubeListPage(id: String, title: String, data: PageData) {
                         Pill("Shuffle", Icons.Shuffle, Modifier.weight(1f)) { play(list, shuffle = true) }
                     }
                 }
+                if (list.isNotEmpty()) item { DownloadPill(list, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) }
                 itemsIndexed(list) { i, song -> SongRow(song, { play(list, i) }, { data.nav.sheet = Sheet.SongMenu(song) }, current = data.now.song?.id == song.id, playing = data.now.playing) }
             }
         }

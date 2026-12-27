@@ -5,6 +5,8 @@ import AVFoundation
     private let engine: AVAudioEngine
     private let node = AVAudioPlayerNode()
     private let stretch = AVAudioUnitTimePitch()
+    /// Turns one channel into two. What follows is made for stereo, and refuses anything else by ending the app.
+    private let widen = AVAudioMixerNode()
     private let unit: AVAudioUnitEffect
     let effect: AppyEffect
     private var format: AVAudioFormat?
@@ -20,16 +22,23 @@ import AVFoundation
         self.engine = engine
         unit = AVAudioUnitEffect(audioComponentDescription: AppyEffect.kind)
         effect = unit.auAudioUnit as! AppyEffect
-        [node, stretch, unit].forEach(engine.attach)
+        [node, widen, stretch, unit].forEach(engine.attach)
         connect(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!)
     }
 
     private func connect(_ next: AVAudioFormat) {
         guard next != format else { return }
         format = next
-        engine.connect(node, to: stretch, format: next)
-        engine.connect(stretch, to: unit, format: next)
-        engine.connect(unit, to: engine.mainMixerNode, format: next)
+        let wide = AVAudioFormat(standardFormatWithSampleRate: next.sampleRate, channels: 2)!
+        if next.channelCount == 1 {
+            engine.connect(node, to: widen, format: next)
+            engine.connect(widen, to: stretch, format: wide)
+        } else {
+            engine.disconnectNodeOutput(widen)
+            engine.connect(node, to: stretch, format: wide)
+        }
+        engine.connect(stretch, to: unit, format: wide)
+        engine.connect(unit, to: engine.mainMixerNode, format: wide)
     }
 
     var length: Double { file.map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0 }

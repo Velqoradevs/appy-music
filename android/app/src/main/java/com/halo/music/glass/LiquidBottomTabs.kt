@@ -6,7 +6,9 @@
 package com.halo.music.glass
 
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.Animatable
@@ -61,6 +63,9 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
 
+/** How far a finger moves along the bar before it is sliding, and not just an unsteady tap. */
+private val SLIDE = 14f.dp
+
 @Composable
 fun LiquidBottomTabs(
     selectedTabIndex: () -> Int,
@@ -106,9 +111,6 @@ fun LiquidBottomTabs(
         var currentIndex by remember(selectedTabIndex) {
             mutableIntStateOf(selectedTabIndex())
         }
-        // A tap on the selected tab lands on the drag indicator, not the tab: treat a release
-        // without real movement on the same index as a reselect (native "back to root").
-        var dragDistance by remember { mutableFloatStateOf(0f) }
         // Read live: a rebuilt animation would leave the finger holding the old one.
         val jelly by androidx.compose.runtime.rememberUpdatedState(glass.look.jelly)
         val open by androidx.compose.runtime.rememberUpdatedState(chosen)
@@ -121,29 +123,6 @@ fun LiquidBottomTabs(
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
                 pressedScale = { (54f + 2 * 8.2f * jelly) / 54f },
-                onDragStarted = { dragDistance = 0f },
-                onDragStopped = {
-                    val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
-                    if (targetIndex == currentIndex && dragDistance < tabWidth / 4f) onTabReselected(targetIndex)
-                    currentIndex = targetIndex
-                    animateToValue(targetIndex.toFloat())
-                    animationScope.launch {
-                        offsetAnimation.animateTo(
-                            0f,
-                            spring(1f, 300f, 0.5f)
-                        )
-                    }
-                },
-                onDrag = { _, dragAmount ->
-                    dragDistance += abs(dragAmount.x)
-                    updateValue(
-                        (targetValue + dragAmount.x / tabWidth * if (isLtr) 1f else -1f)
-                            .fastCoerceIn(0f, (tabsCount - 1).toFloat())
-                    )
-                    animationScope.launch {
-                        offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x)
-                    }
-                }
             )
         }
         LaunchedEffect(selectedTabIndex) {
@@ -202,10 +181,30 @@ fun LiquidBottomTabs(
                         val to = dampedDragAnimation.targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
                         if (to == currentIndex) { dampedDragAnimation.animateToValue(to.toFloat()); if (!open) reselect(to) } else currentIndex = to
                     }
-                    detectHorizontalDragGestures(
-                        onDragStart = { dampedDragAnimation.press(); dampedDragAnimation.updateValue(under(it.x)) },
-                        onDragEnd = { settle() }, onDragCancel = { settle() },
-                    ) { change, _ -> change.consume(); dampedDragAnimation.updateValue(under(change.position.x)) }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        // A tap, however long, is left to the tab under it, and the bubble only slides there.
+                        // Nothing but sliding along the bar lifts the glass.
+                        var at = down.position.x
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                            if (change == null || !change.pressed) return@awaitEachGesture
+                            at = change.position.x
+                            if (abs(at - down.position.x) > SLIDE.toPx()) { change.consume(); break }
+                        }
+                        dampedDragAnimation.press()
+                        dampedDragAnimation.updateValue(under(at))
+                        while (true) {
+                            // Seen before the tabs see it, so letting go is not also a tap on one of them.
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                            change.consume()
+                            if (!change.pressed) break
+                            dampedDragAnimation.updateValue(under(change.position.x))
+                            animationScope.launch { offsetAnimation.snapTo(change.position.x - down.position.x) }
+                        }
+                        settle()
+                        animationScope.launch { offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f)) }
+                    }
                 }
                 .fillMaxWidth()
                 .padding(4f.dp),
@@ -214,9 +213,9 @@ fun LiquidBottomTabs(
         )
 
         // The bar again in the accent colour, for the lens to look at. Both are drawn only while the lens is
-        // touched or travelling: at rest it lies flat and bends nothing, so the bar looks the same without them.
+        // held: at rest, and on its way to a tapped tab, it lies flat and bends nothing, so the bar looks the same without them.
         val moving by remember(dampedDragAnimation) {
-            derivedStateOf { dampedDragAnimation.pressProgress > 0.004f || abs(dampedDragAnimation.value - dampedDragAnimation.targetValue) > 0.004f }
+            derivedStateOf { dampedDragAnimation.pressProgress > 0.004f }
         }
         val lens = lensed && glass.mode != GlassMode.OFF && moving
         if (lens) CompositionLocalProvider(
@@ -260,8 +259,6 @@ fun LiquidBottomTabs(
                         if (isLtr) dampedDragAnimation.value * tabWidth + panelOffset
                         else size.width - (dampedDragAnimation.value + 1f) * tabWidth + panelOffset
                 }
-                .then(interactiveHighlight.gestureModifier)
-                .then(dampedDragAnimation.modifier)
                 .graphicsLayer { alpha = if (chosen || moving) 1f else 0f }
                 .then(if (!lens) Modifier.graphicsLayer {
                     scaleX = dampedDragAnimation.scaleX; scaleY = dampedDragAnimation.scaleY

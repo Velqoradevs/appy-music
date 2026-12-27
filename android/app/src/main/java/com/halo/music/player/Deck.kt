@@ -1,5 +1,9 @@
 package com.halo.music.player
 
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectRoutingSink
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectAudioSink
+import com.music.bitchord.playback.audio.bitperfect.AndroidIdleReleaseScheduler
 import android.content.Context
 import android.os.Handler
 import androidx.annotation.OptIn
@@ -163,7 +167,7 @@ class Deck(context: Context, private val handler: Handler, private val listener:
         private set
 
     val exo: ExoPlayer = ExoPlayer.Builder(context, object : DefaultRenderersFactory(context) {
-        override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+        override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink = BitPerfectRoutingSink(
             DefaultAudioSink.Builder(context)
                 .setAudioProcessors(arrayOf(mix))
                 // Tempo runs through Sonic, not the AudioTrack: phones crackle when the track's own speed moves.
@@ -176,7 +180,9 @@ class Deck(context: Context, private val handler: Handler, private val listener:
                         .setMaxPcmBufferDurationUs(FILTER_LEAD_MS * 1_000)
                         .build(),
                 )
-                .build()
+                .build(),
+            BitPerfectAudioSink(BitPerfectOutput.forContext(context), idleScheduler = AndroidIdleReleaseScheduler()),
+        )
     })
         // Both decks play at once in a mix, so focus belongs to the player above them.
         .setAudioAttributes(

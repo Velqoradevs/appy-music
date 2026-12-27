@@ -5,7 +5,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -93,8 +92,15 @@ private fun Modifier.slides(slide: Slide, key: Any?, travel: (width: Float) -> F
             var moved = false
             var lastX = down.position.x
             scope.launch { slide.lift.animateTo(1f, Press) }
-            val ended = horizontalDrag(down.id) { change ->
+            // A tap stays where it landed. A finger on its way up or down the page is scrolling, even when a
+            // busy phone reports nothing between its first and last touch.
+            var ended = false
+            while (true) {
+                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                if (change.isConsumed) break
                 val dx = change.position.x - down.position.x
+                val dy = abs(change.position.y - down.position.y)
+                if (!moved && dy > viewConfiguration.touchSlop && dy > abs(dx)) break
                 if (moved || abs(dx) > 6.dp.toPx()) {
                     moved = true
                     change.consume()
@@ -105,6 +111,7 @@ private fun Modifier.slides(slide: Slide, key: Any?, travel: (width: Float) -> F
                     drag(to)
                 }
                 lastX = change.position.x
+                if (!change.pressed) { ended = true; break }
             }
             scope.launch { slide.lift.animateTo(0f, Press) }
             if (moved) drop(to) else if (ended) tap(down.position.x / size.width)
@@ -116,6 +123,12 @@ private fun Modifier.slides(slide: Slide, key: Any?, travel: (width: Float) -> F
 @Composable
 private fun Thumb(slide: Slide, backdrop: Backdrop, rest: Color, modifier: Modifier, grow: Float = 0.22f, always: Float = 0f) {
     val glass = LocalGlass.current
+    val held by remember(slide) { androidx.compose.runtime.derivedStateOf { slide.lift.value > 0.01f } }
+    // Nothing is bent at rest, so no lens is made for it: a page of settings would otherwise run one for every switch.
+    if (!held) return Box(modifier.graphicsLayer {
+        scaleX = 1f + abs(slide.stretch.value); scaleY = 1f - abs(slide.stretch.value) * 0.6f
+        shadowElevation = 2.dp.toPx(); shape = Capsule(); clip = true
+    }.background(rest))
     Box(modifier.drawBackdrop(
         backdrop = backdrop,
         shape = { Capsule() },

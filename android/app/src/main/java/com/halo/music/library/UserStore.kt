@@ -63,6 +63,10 @@ data class GlassLook(
     }
 }
 
+/** A USB DAC the listener added: known again when it is plugged in, with its own choices. */
+@Serializable
+data class SavedDac(val key: String, val name: String, val way: Int = 1, val convert: Boolean = true, val fixed: Boolean = false)
+
 @Serializable
 data class Settings(
     val automix: Boolean = true,
@@ -83,6 +87,8 @@ data class Settings(
     val backdrop: Int = 0,
     /** The big cover: 0 square, 1 a turning record. */
     val coverShape: Int = 0,
+    /** The cover edge to edge at the top of the player, melting into its own blur. */
+    val fullCover: Boolean = true,
     val coverCorner: Float = 16f,
     val beatPulse: Boolean = true,
     val marquee: Boolean = true,
@@ -123,6 +129,10 @@ data class Settings(
     val highRefresh: Boolean = true,
     /** The rate asked for while [highRefresh] is on, in Hz. 0 is the fastest the screen has. */
     val refreshRate: Int = 0,
+    /** Sixty frames a second on every screen: even, cool and easy on the battery. Off, a faster screen may run faster. */
+    val lock60: Boolean = true,
+    /** While the phone is warm: nothing moves by itself, the screen keeps its normal rate and no song is measured. */
+    val stayCool: Boolean = true,
     val hideVolume: Boolean = false,
     val keepAwake: Boolean = false,
     val stats: Boolean = false,
@@ -166,6 +176,20 @@ data class Settings(
     val smallCovers: Boolean = false,
     /** How strongly a Canvas melts behind the controls. */
     val canvasBlur: Float = 1f,
+    /** Sound straight to a DAC: 0 off, 1 the app's own USB driver, 2 the phone's own DAC alone, 3 Android 14's bit-perfect mixer. */
+    val dac: Int = 0,
+    /** A song the DAC has no rate for is converted, rather than sent through Android. */
+    val dacConvert: Boolean = true,
+    /** Plays on a USB DAC whose volume cannot be set, at its full level. */
+    val dacFixed: Boolean = false,
+    /** DACs added by the listener. One of these, once connected, is used its own way instead of the choice above. */
+    val dacs: List<SavedDac> = emptyList(),
+    /** Android's own output goes to a USB DAC whenever one is connected. */
+    val preferUsb: Boolean = false,
+    /** Call recordings and voice notes stay out of the library. */
+    val hideRecordings: Boolean = true,
+    /** Minutes the open player is left alone before Ambient Mode comes up. 0 leaves it to the menu. */
+    val ambientAfter: Int = 0,
     /** Gain in dB at 60, 230, 910, 3600 and 14000 Hz. */
     val bands: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
 ) {
@@ -191,6 +215,9 @@ data class Settings(
         onlineCanvas = onlineCanvas && level < 3,
         glassMode = if (level >= 3 && glassMode == 0 && !keepGlass) 3 else glassMode,
     )
+
+    /** What is drawn while the phone is warm. The choices themselves stay. */
+    fun cooled() = copy(movingBackdrop = false, beatPulse = false, mixAmbient = false, highRefresh = false)
 
     /** Switching glass on brings back the bar that is made of it, or little would seem to change. Off, that same bar turns solid. */
     fun withGlass(on: Boolean) = copy(glassMode = if (!on) 2 else if (glassMode == 2) 0 else glassMode, dock = if (on && (dock == 1 || dock == 3)) 0 else dock)

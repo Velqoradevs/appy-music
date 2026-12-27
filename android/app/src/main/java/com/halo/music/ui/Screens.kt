@@ -1,5 +1,6 @@
 package com.halo.music.ui
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -199,6 +200,10 @@ internal fun EmptyLibrary(loaded: Boolean, data: PageData) {
             Pill("Allow", null) { home.requestAccess() }
         } else {
             Label("Copy songs into the Music or Download folder. They show up here on their own.", Type.Body, palette.dim, lines = 4, align = TextAlign.Center)
+            if (!data.chosen.online) {
+                Spacer(Modifier.height(22.dp))
+                Pill("Turn On YouTube Music", null) { HaloApp.get().store.settings { it.copy(online = true) } }
+            }
             Spacer(Modifier.height(22.dp))
             Pill("Scan Again", null) { HaloApp.get().library.refresh() }
         }
@@ -406,6 +411,7 @@ fun LibraryPage(data: PageData) {
                 Category(Icons.Note, "Songs") { nav.open(Route.SongsPage(SongKind.ALL)) }
                 if (data.user.settings.online) Category(Icons.Play, "From YT Music") { nav.open(Route.SongsPage(SongKind.ONLINE)) }
                 if (data.user.settings.online && HaloApp.get().google.session.collectAsState().value != null) Category(Icons.Playlist, "YT Music Playlists") { nav.open(Route.YouTubePlaylists) }
+                Category(Icons.Plus, "Downloads") { nav.open(Route.SongsPage(SongKind.DOWNLOADS)) }
                 Category(Icons.StarFill, "Favourites") { nav.open(Route.SongsPage(SongKind.FAVOURITES)) }
                 if (data.catalog.genres.isNotEmpty()) Category(Icons.Genre, "Genres") { nav.open(Route.Genres) }
             }
@@ -485,21 +491,25 @@ fun PlaylistRow(list: Playlist, catalog: Catalog, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PlayShuffle(songs: List<Song>, color: Color = palette.accent, background: Color = palette.field) {
+private fun PlayShuffle(songs: List<Song>, color: Color = palette.accent, background: Color = palette.field, download: Boolean = false) = Column {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp)) {
         Pill("Play", Icons.Play, Modifier.weight(1f), color, background) { play(songs) }
         Pill("Shuffle", Icons.Shuffle, Modifier.weight(1f), color, background) { play(songs, shuffle = true) }
     }
+    if (download) DownloadPill(songs, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp), color, background)
 }
 
 @Composable
 fun SongsPage(kind: SongKind, data: PageData) {
     val catalog = data.catalog
     val user = data.user
-    val songs = remember(kind, catalog, user.favourites, user.history) {
+    val downloads = HaloApp.get().downloads
+    val kept by downloads.kept.collectAsState()
+    val songs = remember(kind, catalog, user.favourites, user.history, kept) {
         when (kind) {
             SongKind.ALL -> catalog.songs
             SongKind.ONLINE -> catalog.online
+            SongKind.DOWNLOADS -> catalog.online.filter { it.id in kept }
             SongKind.FAVOURITES -> (catalog.songs + catalog.online).filter { it.id in user.favourites }
             SongKind.RECENT -> user.history.mapNotNull(catalog.byId::get)
             SongKind.ADDED -> catalog.songs.sortedByDescending { it.addedAt }
@@ -507,13 +517,37 @@ fun SongsPage(kind: SongKind, data: PageData) {
         }
     }
     InnerPage(kind.title, data) {
+        if (kind == SongKind.DOWNLOADS) item("coming") { ComingDown() }
         if (songs.isEmpty()) item {
-            Label(if (kind == SongKind.FAVOURITES) "Tap the star on a song to keep it here." else "Nothing here yet.", Type.Body, palette.dim,
+            Label(if (kind == SongKind.FAVOURITES) "Tap the star on a song to keep it here." else if (kind == SongKind.DOWNLOADS) "Tap Download on a playlist or album, or in any song's menu. It then plays with no internet." else "Nothing here yet.", Type.Body, palette.dim,
                 Modifier.fillMaxWidth().padding(40.dp), 3, TextAlign.Center)
         } else {
-            item("play") { PlayShuffle(songs) }
+            item("play") { PlayShuffle(songs, download = kind == SongKind.FAVOURITES || kind == SongKind.ONLINE) }
             songRows(songs, data)
         }
+    }
+}
+
+/** What is still on its way, and how much room the downloads take. */
+@Composable
+private fun ComingDown() {
+    val app = HaloApp.get()
+    val state by app.downloads.state.collectAsState()
+    val kept by app.downloads.kept.collectAsState()
+    val bytes by androidx.compose.runtime.produceState(0L, kept) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.youtube.keptBytes() } }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+        if (state.busy) Row(Modifier.fillMaxWidth().clip(com.kyant.shapes.RoundedRectangle(18.dp)).background(palette.card).padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                Label(state.trouble ?: "Downloading ${state.done + state.failed + 1} of ${state.total}", Type.Callout)
+                state.now?.let { Label(it.title, Type.Caption, palette.dim) }
+                val share by androidx.compose.animation.core.animateFloatAsState((state.done + state.failed).toFloat() / state.total.coerceAtLeast(1), label = "share")
+                val rail = palette.field
+                val fill = palette.accent
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(Capsule()).background(rail).drawBehind { drawRect(fill, size = androidx.compose.ui.geometry.Size(size.width * share, size.height)) })
+            }
+            Pill("Stop", null, color = palette.text) { app.downloads.stop() }
+        } else state.trouble?.let { Label(it, Type.Callout, palette.dim, Modifier.padding(vertical = 4.dp), lines = 2) }
+        if (kept.isNotEmpty()) Label("${count(kept.size, "song")}, ${bytes / 1_048_576} MB. Plays with no internet.", Type.Caption, palette.dim, Modifier.padding(top = 8.dp))
     }
 }
 
@@ -549,7 +583,7 @@ private fun RecordPage(
                 Label(subtitle, Type.Title.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), palette.text.copy(alpha = 0.85f),
                     Modifier.padding(horizontal = 28.dp).then(if (onSubtitle != null) Modifier.clickable(null, null, onClick = onSubtitle) else Modifier), align = TextAlign.Center)
                 Label(detail, Type.Caption, palette.dim, Modifier.padding(top = 4.dp, bottom = 8.dp))
-                if (songs.isNotEmpty()) PlayShuffle(songs, Color.White, Color.White.copy(alpha = 0.14f))
+                if (songs.isNotEmpty()) PlayShuffle(songs, Color.White, Color.White.copy(alpha = 0.14f), download = true)
             }
         }
         songRows(songs, data, playlist, numbered) { if (numbered && it.artist == subtitle) null else it.artist }
@@ -770,97 +804,7 @@ private fun SearchTile(name: String, song: Song, color: Color, modifier: Modifie
 // ---- Settings ------------------------------------------------------------------
 
 @Composable
-fun SettingsPage(data: PageData) {
-    val store = HaloApp.get().store
-    val analyzer = HaloApp.get().analyzer
-    val s = data.chosen
-    val version by analyzer.version.collectAsState()
-    val busy by analyzer.busyWith.collectAsState()
-    val measured = remember(version, data.catalog) { data.catalog.songs.count(analyzer::isMeasured) }
-    InnerPage("Settings", data) {
-        item {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                Group("YOUR APP") {
-                    Entry("Accounts", "YouTube Music, Spotify, Last.fm and ListenBrainz") { data.nav.open(Route.AccountsPage) }
-                    Entry("Music Sources", "Lossless from addons, Navidrome and WebDAV") { data.nav.open(Route.SourcesPage) }
-                    Entry("Backup and Proxy", "Save your library, or route the app") { data.nav.open(Route.ConnectionPage) }
-                    Entry("Customise", "App icon, colours, player and layout") { data.nav.open(Route.LooksPage) }
-                    Entry("Sound", "Quality, equaliser, speed and skip silence") { data.nav.open(Route.SoundPage) }
-                    Entry("Sleep Timer", "Fade out after a while") { data.nav.sheet = Sheet.SleepTimer }
-                    Entry("Replay", "What you have played most") { data.nav.open(Route.ReplayPage) }
-                }
-                Group("AUTOMIX") {
-                    Toggle("Automix", "Reads tempo, key and vocals on the phone, then mixes one song into the next like a DJ.", s.automix) { v -> store.settings { it.copy(automix = v) } }
-                    Choice("Mix Length", listOf(0 to "Auto", 8 to "8 bars", 16 to "16 bars"), s.phraseBars) { v -> store.settings { it.copy(phraseBars = v) } }
-                    Choice(if (s.automix) "Fallback Crossfade" else "Crossfade", listOf(0 to "Off", 3 to "3 s", 6 to "6 s", 9 to "9 s", 12 to "12 s"), s.crossfadeSeconds) { v -> store.settings { it.copy(crossfadeSeconds = v) } }
-                    Toggle("Autoplay", "Keep going with similar songs when the queue ends.", s.autoplay) { v -> store.settings { it.copy(autoplay = v) } }
-                }
-                Group("ANALYSIS") {
-                    Line("$measured of ${count(data.catalog.songs.size, "song")} measured", if (busy != null) "Listening to ${data.catalog.byId[busy?.toLongOrNull()]?.title ?: "a song"}…" else "Songs are measured as they come up in the queue. Measuring them all takes a while, so leave the phone charging.")
-                    if (measured < data.catalog.songs.size) Action("Measure Everything Now") { analyzer.measureAll(data.catalog.songs) }
-                    if (busy != null) Action("Stop Measuring") { analyzer.stopMeasuringAll() }
-                }
-                Group("APPEARANCE") {
-                    Toggle("Use Liquid Glass", "Off, every bar, button and menu is solid, which is easier on slower phones.", s.glassMode != 2) { on ->
-                        store.settings { it.withGlass(on) }
-                    }
-                    if (s.glassMode != 2) {
-                        Toggle("Smooth Glass", "The same liquid glass, moving to a quicker version only when a phone cannot keep up. Off, it is always the original, whatever it costs.", !s.keepGlass) { on -> store.settings { it.copy(keepGlass = !on, glassMode = if (on) it.glassMode else 0) } }
-                        if (s.dock == 0 || s.dock == 4) Toggle("Glass on Tap and Slide", "The tab bar's bubble turns into a lens when you tap a tab or slide along the bar.", s.tabLens) { on -> store.settings { it.copy(tabLens = on) } }
-                    }
-                    Toggle("Auto Optimise", "Lightens other effects by itself while frames are being dropped, so scrolling stays smooth. The glass stays.", s.autoOptimise) { on -> store.settings { it.copy(autoOptimise = on) } }
-                    Row(Modifier.fillMaxWidth().clickable(null, null) { data.nav.open(Route.GlassPage) }.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp)) {
-                        Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-                            Label("Glass Look")
-                            Label("Eight looks, and a slider for everything in them.", Type.Caption, palette.dim)
-                        }
-                        Label(GlassLook.PRESETS.firstOrNull { it.second == s.glass }?.first ?: "Custom", Type.Callout, palette.dim)
-                        Glyph(Icons.Chevron, 14.dp, palette.dim)
-                    }
-                }
-                Group("MUSIC") {
-                    Toggle("Local Music Only", "Plays just the songs on this phone, and the app contacts nothing. Off, YouTube Music fills Home, New, Radio and Search, and lyrics sources are sent the title, artist and length.", s.localOnly) { v -> store.settings { it.copy(online = !v) } }
-                    Toggle("Automatic Canvas", "Looping videos from a community list, for the songs it covers.", s.onlineCanvas) { v -> store.settings { it.copy(onlineCanvas = v) } }
-                }
-                Group("DATA AND STORAGE") {
-                    Toggle("Download on Wi-Fi Only", "Saves mobile data. Playing a song still uses whichever connection you have.", s.downloadOnWifiOnly) { v -> store.settings { it.copy(downloadOnWifiOnly = v) } }
-                    Toggle("Canvas on Mobile Data", "Looping videos use far more data than the song does.", s.canvasOnMobile) { v -> store.settings { it.copy(canvasOnMobile = v) } }
-                    Choice("Keep Streamed Songs Up To", listOf(200 to "200 MB", 500 to "500 MB", 800 to "800 MB", 2000 to "2 GB"), s.cacheMb) { v -> store.settings { it.copy(cacheMb = v) } }
-                    var kept by remember { mutableStateOf("") }
-                    androidx.compose.runtime.LaunchedEffect(Unit) { kept = "${withContext(kotlinx.coroutines.Dispatchers.IO) { HaloApp.get().youtube.cachedBytes() } shr 20} MB" }
-                    val scope = androidx.compose.runtime.rememberCoroutineScope()
-                    Row(Modifier.fillMaxWidth().clickable(null, null) {
-                        scope.launch {
-                            val app = HaloApp.get()
-                            val queue = app.player.now.value.queue.map { it.song }
-                            withContext(kotlinx.coroutines.Dispatchers.IO) { app.youtube.clearCache(queue); app.artwork.clear() }
-                            kept = "Cleared"
-                        }
-                    }.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(14.dp)) {
-                        Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-                            Label("Clear Streamed Songs and Covers")
-                            Label("Your downloads and the queue stay.", Type.Caption, palette.dim)
-                        }
-                        Label(kept, Type.Callout, palette.dim)
-                    }
-                }
-                Group("UPDATES") {
-                    val updates = HaloApp.get().updates
-                    val update by updates.state.collectAsState()
-                    Toggle("Tell Me About Updates", "Asks Appy Music's page on GitHub twice a day at most whether there is a newer version. Not while Local Music Only is on.", s.updateCheck) { v -> store.settings { it.copy(updateCheck = v) } }
-                    Action(when (update) { com.halo.music.online.Updates.State.Looking -> "Looking…"; com.halo.music.online.Updates.State.Latest -> "You Have the Newest Version"; else -> "Check for Updates Now" }) { updates.check() }
-                }
-                UpdateCard(Modifier.padding(top = 12.dp), asked = true)
-                Group("ABOUT") {
-                    Line("Appy Music ${com.halo.music.BuildConfig.VERSION_NAME}", "Your files, playlists and history stay on this phone. YouTube Music access is unofficial and may stop working when YouTube changes something.")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Entry(title: String, about: String, onClick: () -> Unit) {
+internal fun Entry(title: String, about: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(null, null, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp)) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) { Label(title); Label(about, Type.Caption, palette.dim) }
         Glyph(Icons.Chevron, 14.dp, palette.dim)
@@ -874,13 +818,13 @@ internal fun Group(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Line(title: String, about: String) = Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(3.dp)) {
+internal fun Line(title: String, about: String) = Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(3.dp)) {
     Label(title)
     Label(about, Type.Caption, palette.dim, lines = 14)
 }
 
 @Composable
-private fun Action(title: String, onClick: () -> Unit) =
+internal fun Action(title: String, onClick: () -> Unit) =
     Label(title, Type.Body, palette.accent, Modifier.fillMaxWidth().clickable(null, null, onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp))
 
 @Composable

@@ -1,5 +1,6 @@
 package com.halo.music.ui
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -154,7 +155,7 @@ fun SectionTitle(text: String, onClick: (() -> Unit)? = null, modifier: Modifier
 /** Four bars that dance while the song on this row is the one playing. */
 @Composable
 fun PlayingBars(moving: Boolean, color: Color, modifier: Modifier = Modifier) {
-    val time = if (moving) frameSeconds() else null
+    val time = if (moving) calmSeconds() else null
     Box(modifier.drawBehind {
         val t = time?.value ?: 0f
         val width = size.width / 7
@@ -210,6 +211,7 @@ fun SongRow(
             Label(song.title, Type.Body, if (current) palette.accent else palette.text)
             if (subtitle != null) Label(subtitle, Type.Callout, palette.dim)
         }
+        if (song.remoteId != null) KeptMark(song)
         trailing()
         Box(
             Modifier.size(44.dp).clickable(null, null, role = Role.Button, onClick = onMore)
@@ -246,6 +248,16 @@ fun rememberPageColor(song: Song?, amount: Float = 1f): Color {
 fun Fading(key: Any?, modifier: Modifier = Modifier, content: @Composable (Any?) -> Unit) =
     Crossfade(key, modifier, tween(300), label = "fading") { content(it) }
 
+/** The next frame, but no more than [perSecond] of them: a screen drawing for its own sake should draw little, or the phone gets warm. */
+suspend fun calmFrame(perSecond: Int): Long { kotlinx.coroutines.delay(1_000L / perSecond - 4); return androidx.compose.runtime.withFrameNanos { it } }
+
+/** Seconds since this first appeared, for something small that moves all the time. */
+@Composable
+fun calmSeconds(perSecond: Int = 24): androidx.compose.runtime.State<Float> = androidx.compose.runtime.produceState(0f) {
+    val start = androidx.compose.runtime.withFrameNanos { it }
+    while (true) value = (calmFrame(perSecond) - start) / 1e9f
+}
+
 /** Seconds since this first appeared, ticking once a frame. */
 @Composable
 fun frameSeconds(): androidx.compose.runtime.State<Float> = androidx.compose.runtime.produceState(0f) {
@@ -259,3 +271,46 @@ fun Long.asClock(): String {
 }
 
 fun count(n: Int, one: String, many: String = one + "s") = "$n ${if (n == 1) one else many}"
+
+/** A small arrow on a song that plays with no internet, and a turning ring while it is on its way. */
+@Composable
+private fun KeptMark(song: Song) {
+    val downloads = com.halo.music.HaloApp.get().downloads
+    val kept by downloads.kept.collectAsState()
+    val state by downloads.state.collectAsState()
+    if (song.id in kept) Glyph(Icons.Download, 15.dp, palette.dim, Modifier.semantics { contentDescription = "Downloaded" })
+    else if (state.now?.id == song.id) {
+        val time = calmSeconds(30)
+        val colour = palette.accent
+        Box(Modifier.size(15.dp).semantics { contentDescription = "Downloading" }.drawBehind { drawArc(colour, time.value * 300f, 250f, false, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)) })
+    } else if (state.waiting.any { it.id == song.id }) Glyph(Icons.Download, 15.dp, palette.dim.copy(alpha = palette.dim.alpha * 0.45f), Modifier.semantics { contentDescription = "Waiting to download" })
+}
+
+/** Keeps a whole list on the phone, or lets it go again. Nothing for a list that was always here. */
+@Composable
+fun DownloadPill(songs: List<Song>, modifier: Modifier = Modifier, color: Color = palette.accent, background: Color = palette.field) {
+    val downloads = com.halo.music.HaloApp.get().downloads
+    val online = androidx.compose.runtime.remember(songs) { songs.filter { it.remoteId != null } }
+    if (online.isEmpty()) return
+    val kept by downloads.kept.collectAsState()
+    val state by downloads.state.collectAsState()
+    val here = online.count { it.id in kept }
+    val coming = online.count { s -> state.now?.id == s.id || state.waiting.any { it.id == s.id } }
+    val text = when {
+        coming > 0 -> "Downloading $here of ${online.size}"
+        here == online.size -> "Downloaded"
+        here > 0 -> "Download ${online.size - here} More"
+        else -> "Download"
+    }
+    var asked by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(asked) { if (asked) { kotlinx.coroutines.delay(3_500); asked = false } }
+    val sure = asked && (coming > 0 || here == online.size)
+    Pill(if (sure) (if (coming > 0) "Tap Again to Stop" else "Tap Again to Remove") else text, if (sure) Icons.Trash else Icons.Download, modifier.fillMaxWidth(), color, background) {
+        when {
+            coming == 0 && here < online.size -> downloads.add(online)
+            !asked -> asked = true
+            coming > 0 -> { downloads.stop(); asked = false }
+            else -> { downloads.remove(online); asked = false }
+        }
+    }
+}

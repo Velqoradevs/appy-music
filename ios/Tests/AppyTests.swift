@@ -153,6 +153,45 @@ private typealias Song = AppyMusic.Song
         }
     }
 
+    /// Old recordings and voice have one channel, and some files a low rate. They play, on both sides, and stereo still does after them.
+    func testMonoPlays() async throws {
+        let file = Folders.streamed.appending(path: "mono-test.wav")
+        try? FileManager.default.removeItem(at: file)
+        let mono = AVAudioFormat(standardFormatWithSampleRate: 22_050, channels: 1)!
+        do {
+            let out = try AVAudioFile(forWriting: file, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 22_050, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16])
+            let tone = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: 22_050 * 8)!
+            tone.frameLength = tone.frameCapacity
+            for i in 0..<Int(tone.frameLength) { tone.floatChannelData![0][i] = 0.5 * sinf(Float(i) * 2 * .pi * 440 / 22_050) }
+            try out.write(from: tone)
+        }
+        let store = Store(file: Folders.streamed.appending(path: "test-store-3.json"))
+        store.settings = Settings()
+        store.settings.normalize = false
+        store.settings.automix = false
+        let engine = AVAudioEngine(), format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
+        let deck = Deck(engine: engine)
+        func peaks(_ url: URL) throws -> (Float, Float) {
+            try deck.load(Player.Item(song: Song(id: "x", title: "x", artist: "", album: "", duration: 8)), url, at: 0)
+            if !engine.isRunning { try engine.start() }
+            deck.play()
+            let buffer = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: 1024)!
+            var left: Float = 0, right: Float = 0
+            for _ in 0..<80 {
+                _ = try engine.renderOffline(1024, to: buffer)
+                for i in 0..<Int(buffer.frameLength) { left = max(left, abs(buffer.floatChannelData![0][i])); right = max(right, abs(buffer.floatChannelData![1][i])) }
+            }
+            return (left, right)
+        }
+        let one = try peaks(file)
+        XCTAssertGreaterThan(one.0, 0.2)
+        XCTAssertEqual(one.0, one.1, accuracy: 0.02)
+        let stereo = try songs()[0]
+        XCTAssertGreaterThan(try peaks(Library.url(stereo)).0, 0.05)
+        XCTAssertGreaterThan(try peaks(file).1, 0.2)
+    }
+
     func testSoundIsUntouchedAtRest() async throws {
         let song = try songs()[0], store = Store(file: Folders.streamed.appending(path: "test-store-2.json"))
         store.settings = Settings()

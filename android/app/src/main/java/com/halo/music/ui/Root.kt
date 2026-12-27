@@ -1,5 +1,7 @@
 package com.halo.music.ui
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import com.halo.music.glass.GlassButton
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.activity.compose.BackHandler
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -104,9 +107,14 @@ fun Root(nav: Nav, user: com.halo.music.library.UserData, chosen: com.halo.music
         val height = constraints.maxHeight.toFloat()
         // 0: the player fills the screen. 1: it is down in the dock.
         val down = remember { Animatable(1f) }
+        var flick by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        val flight = remember { CoverFlight(way = { down.value }) }
+        androidx.compose.runtime.CompositionLocalProvider(LocalFlight provides flight) {
         LaunchedEffect(nav.playerOpen) {
             onPlayerShown(nav.playerOpen)
-            down.animateTo(if (nav.playerOpen) 0f else 1f, spring(0.9f, 330f, 0.0005f))
+            // One spring for both ways, without a bounce; let go of, it carries on at the speed of the finger.
+            down.animateTo(if (nav.playerOpen) 0f else 1f, spring(1f, 195f, 0.0005f), flick)
+            flick = 0f
         }
         // Recorded only while a sheet needs it: a second copy of the whole screen is not free.
         val covered = nav.sheet != null
@@ -125,8 +133,14 @@ fun Root(nav: Nav, user: com.halo.music.library.UserData, chosen: com.halo.music
                 }
             } })) { Pages(data) }
             Dock(data, pages, Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = ((down.value - 0.6f) / 0.4f).coerceIn(0f, 1f) })
-            if (now.song != null && (nav.playerOpen || down.value < 0.999f)) {
-                Box(Modifier.fillMaxSize().graphicsLayer {
+            val up = remember { androidx.compose.runtime.derivedStateOf { nav.playerOpen || down.value < 0.999f } }
+            val still = remember { androidx.compose.runtime.derivedStateOf { nav.playerOpen && down.value < 0.001f } }
+            // Made ahead of time, once the app has settled, so that a tap only has to move it.
+            var ready by remember { mutableStateOf(false) }
+            LaunchedEffect(now.song != null) { if (now.song != null) { kotlinx.coroutines.delay(1_200); ready = true } }
+            if (now.song != null && (ready || up.value)) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalPlayerUp provides up, LocalPlayerStill provides still) {
+                Box(Modifier.fillMaxSize().layout { it, limits -> val page = it.measure(limits); layout(page.width, page.height) { if (up.value) page.place(0, 0) } }.graphicsLayer {
                     translationY = height * down.value.coerceAtLeast(0f)
                     clip = true
                     shape = RoundedRectangle((38 * (down.value * 12).coerceIn(0f, 1f)).dp)
@@ -135,14 +149,18 @@ fun Root(nav: Nav, user: com.halo.music.library.UserData, chosen: com.halo.music
                         data,
                         onDrag = { scope.launch { down.snapTo((down.value + it / height).coerceIn(0f, 1f)) } },
                         onDragEnd = { speed ->
-                            if (down.value > 0.22f || speed > 1_400f) nav.playerOpen = false
-                            else scope.launch { down.animateTo(0f, spring(0.86f, 330f)) }
+                            if (down.value > 0.22f && speed > -300f || speed > 1_000f) { flick = (speed / height).coerceAtLeast(0f); nav.playerOpen = false }
+                            else scope.launch { down.animateTo(0f, spring(1f, 195f), speed / height) }
                         },
                     )
+                }
+                FlyingCover(now.song!!, flight)
                 }
             }
         }
         Sheets(data, everything)
+        AmbientHost(data)
+        }
     }
 }
 
@@ -155,12 +173,20 @@ private fun Pages(data: PageData) {
         nav.tab to nav.route,
         transitionSpec = {
             if (calm) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
-            else if (initialState.first != targetState.first) fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+            else if (initialState.first != targetState.first) {
+                // Tabs lie side by side in the order the bar has them, and the page follows the bubble there.
+                val way = if (targetState.first > initialState.first) 1 else -1
+                slideInHorizontally(tween(340, easing = Glide)) { way * it } togetherWith slideOutHorizontally(tween(340, easing = Glide)) { -way * it }
+            }
             else {
                 val way = if (nav.forward) 1 else -1
-                val slide = spring(1f, 380f, androidx.compose.ui.unit.IntOffset(1, 1))
-                (slideInHorizontally(slide) { way * it / (if (way > 0) 1 else 4) } + fadeIn(tween(160))) togetherWith
-                    (slideOutHorizontally(slide) { -way * it / (if (way > 0) 4 else 1) } + fadeOut(tween(220)))
+                val slide = tween<androidx.compose.ui.unit.IntOffset>(380, easing = Glide)
+                // The page on top is whole all the way: opened, it covers the last one; left, it uncovers it.
+                androidx.compose.animation.ContentTransform(
+                    slideInHorizontally(slide) { way * it / (if (way > 0) 1 else 4) },
+                    slideOutHorizontally(slide) { -way * it / (if (way > 0) 4 else 1) },
+                    if (way > 0) 1f else -1f, null,
+                )
             }
         },
         label = "pages",
@@ -185,7 +211,7 @@ private fun Pages(data: PageData) {
                 Route.Genres -> GenresPage(data)
                 Route.SettingsPage -> SettingsPage(data)
                 Route.GlassPage -> GlassPage(data)
-                Route.LooksPage -> LooksPage(data)
+                is Route.SettingsPart -> SettingsPartPage(route.part, data)
                 Route.AccountsPage -> AccountsPage(data)
                 Route.SpotifyPage -> SpotifyPage(data)
                 is Route.LinkPage -> LinkPage(route.shared, data)
@@ -199,6 +225,9 @@ private fun Pages(data: PageData) {
         }
     }
 }
+
+/** Leaves at once and settles long, the way an iPhone page does. */
+private val Glide = androidx.compose.animation.core.CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
 // ---- Dock ----------------------------------------------------------------------
 
@@ -230,7 +259,7 @@ private fun Dock(data: PageData, backdrop: Backdrop, modifier: Modifier) {
                 TabIcons.forEachIndexed { index, (icon, name) ->
                     val on = index == nav.tab.ordinal
                     val color = if (on) glass.accent else glass.contentColor
-                    LiquidBottomTab({ nav.select(Tab.entries[index]) }) {
+                    LiquidBottomTab({ if (on) nav.toRoot() else nav.select(Tab.entries[index]) }) {
                         HopGlyph(icon, on, 25.dp, color)
                         if (data.user.settings.tabLabels) Label(name, Type.Tab, color)
                     }
@@ -238,44 +267,7 @@ private fun Dock(data: PageData, backdrop: Backdrop, modifier: Modifier) {
             }
             return@Column
         }
-        val calm = LocalCalm.current
-        // Folded, the song sits between the open tab and Search on a single row; a scroll up or a tap brings the bar back.
-        AnimatedContent(nav.folded && song != null, transitionSpec = {
-            if (calm) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
-            else (fadeIn(tween(220, 60)) + slideInVertically(spring(0.86f, 420f)) { if (targetState) -it / 4 else it / 5 }) togetherWith fadeOut(tween(130))
-        }, contentAlignment = Alignment.BottomCenter, label = "dock") { folded ->
-            if (folded && song != null) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                val (icon, name) = TabIcons[nav.tab.ordinal]
-                GlassButton(name, backdrop, { nav.folded = false }, Modifier.size(54.dp)) { Glyph(icon, 24.dp, glass.accent) }
-                Box(Modifier.weight(1f)) { MiniPlayer(song, data, backdrop) }
-                if (nav.tab != Tab.SEARCH) GlassButton("Search", backdrop, { nav.select(Tab.SEARCH) }, Modifier.size(54.dp)) { Glyph(Icons.Search, 23.dp, glass.contentColor) }
-            } else Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                AnimatedVisibility(song != null, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) { song?.let { MiniPlayer(it, data, backdrop) } }
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    // Search stands apart, as on the iPhone.
-                    val main = TabIcons.dropLast(1)
-                    var last by remember { androidx.compose.runtime.mutableIntStateOf(nav.tab.ordinal.coerceAtMost(main.lastIndex)) }
-                    LaunchedEffect(nav.tab) { if (nav.tab != Tab.SEARCH) last = nav.tab.ordinal }
-                    LiquidBottomTabs(
-                        selectedTabIndex = remember { { if (nav.tab == Tab.SEARCH) last else nav.tab.ordinal } },
-                        onTabSelected = { if (nav.tab != Tab.SEARCH || it != last) nav.select(Tab.entries[it]) },
-                        onTabReselected = { if (nav.tab == Tab.SEARCH) nav.select(Tab.entries[it]) else nav.toRoot() },
-                        backdrop = backdrop, tabsCount = main.size, glass = glass, modifier = Modifier.weight(1f), chosen = nav.tab != Tab.SEARCH, lensed = data.user.settings.tabLens,
-                    ) {
-                        main.forEachIndexed { index, (icon, name) ->
-                            val on = index == nav.tab.ordinal
-                            val color = if (on) glass.accent else glass.contentColor
-                            LiquidBottomTab({ nav.select(Tab.entries[index]) }) {
-                                HopGlyph(icon, on, 25.dp, color)
-                                if (data.user.settings.tabLabels) Label(name, Type.Tab, color)
-                            }
-                        }
-                    }
-                    val searching = nav.tab == Tab.SEARCH
-                    GlassButton("Search", backdrop, { if (searching) nav.toRoot() else nav.select(Tab.SEARCH) }, Modifier.size(62.dp)) { HopGlyph(Icons.Search, searching, 25.dp, if (searching) glass.accent else glass.contentColor) }
-                }
-            }
-        }
+        FoldingDock(data, backdrop, TabIcons) { MiniPlayer(it, data, backdrop) }
     }
     }
 }
@@ -365,7 +357,8 @@ private fun MiniPlayer(song: Song, data: PageData, backdrop: Backdrop, bare: Boo
             .height(54.dp).padding(start = 12.dp, end = 10.dp),
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
-        Crossfade(song, Modifier.size(36.dp), tween(320), label = "mini") { Cover(it, Artwork.THUMB, Modifier.fillMaxSize(), 8.dp) }
+        val flight = LocalFlight.current
+        Crossfade(song, Modifier.size(36.dp).onGloballyPositioned { flight?.home = it.boundsInRoot() }.graphicsLayer { alpha = if (flight?.flying == true) 0f else 1f }, tween(320), label = "mini") { Cover(it, Artwork.THUMB, Modifier.fillMaxSize(), 8.dp) }
         Column(Modifier.weight(1f)) {
             Label(song.title, Type.Callout.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
             Row(Modifier, Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
@@ -450,6 +443,8 @@ private fun SongMenu(sheet: Sheet.SongMenu, data: PageData) {
     val loved = song.id in data.user.favourites
     MenuItem(if (loved) Icons.StarFill else Icons.Star, if (loved) "Remove from Favourites" else "Favourite", then { store.toggleFavourite(song.id) })
     if (sheet.player) {
+        if (data.now.index < data.now.queue.lastIndex) MenuItem(Icons.Automix, "Mix Into the Next Song Now", then { player.mixNow() })
+        MenuItem(Icons.Ambient, "Ambient Mode", then { Ambient.open = true })
         MenuItem(Icons.Moon, "Sleep Timer") { nav.sheet = Sheet.SleepTimer }
         MenuItem(Icons.Genre, "Sound", then { nav.open(Route.SoundPage) })
         val context = androidx.compose.ui.platform.LocalContext.current
@@ -466,14 +461,12 @@ private fun SongMenu(sheet: Sheet.SongMenu, data: PageData) {
     if (song.remoteId == null) MenuItem(Icons.Album, "Go to Album", then { nav.open(Route.AlbumPage(song.albumId)) })
     if (song.artist in data.catalog.artistByName) MenuItem(Icons.Person, "Go to Artist", then { nav.open(Route.ArtistPage(song.artist)) })
     if (song.remoteId != null) {
-        val youtube = HaloApp.get().youtube
-        var state by remember { mutableStateOf(if (youtube.isKept(song)) "Remove Download" else "Download") }
-        MenuItem(if (state == "Remove Download") Icons.Trash else Icons.Plus, state) {
-            if (state == "Remove Download") { youtube.forget(song); state = "Download" }
-            else if (state != "Downloading…") {
-                state = "Downloading…"
-                scope.launch { state = runCatching { youtube.keep(song) }.fold({ "Remove Download" }, { if (it is com.halo.music.online.NeedsWifi) "Download Needs Wi-Fi" else "Download Failed, Try Again" }) }
-            }
+        val downloads = HaloApp.get().downloads
+        val kept by downloads.kept.collectAsState()
+        val fetching by downloads.state.collectAsState()
+        val coming = fetching.now?.id == song.id || fetching.waiting.any { it.id == song.id }
+        MenuItem(if (song.id in kept) Icons.Trash else Icons.Download, if (song.id in kept) "Remove Download" else if (coming) "Downloading…" else "Download") {
+            if (song.id in kept) downloads.remove(listOf(song)) else if (!coming) downloads.add(listOf(song))
         }
     }
     sheet.playlist?.let { MenuItem(Icons.Trash, "Remove from Playlist", then { store.removeFromPlaylist(it, song.id) }) }

@@ -1,5 +1,6 @@
 package com.halo.music.library
 
+import kotlinx.coroutines.flow.drop
 import android.content.ContentUris
 import android.content.Context
 import android.database.ContentObserver
@@ -65,7 +66,7 @@ data class Catalog(
 }
 
 /** The device's own music, read from MediaStore. Nothing here touches a network. */
-class Library(private val context: Context, private val scope: CoroutineScope, store: UserStore) {
+class Library(private val context: Context, private val scope: CoroutineScope, private val store: UserStore) {
     private val _catalog = MutableStateFlow(Catalog())
     val catalog: StateFlow<Catalog> = combine(_catalog, store.data.map { it.online }.distinctUntilChanged()) { c, online -> c.copy(online = online) }
         .stateIn(scope, SharingStarted.Eagerly, Catalog(online = store.data.value.online))
@@ -103,9 +104,11 @@ class Library(private val context: Context, private val scope: CoroutineScope, s
             add(MediaStore.Audio.Media.TRACK)
             add(MediaStore.Audio.Media.YEAR)
             add(MediaStore.Audio.Media.DATE_ADDED)
+            add(MediaStore.Audio.Media.DATA)
             if (Build.VERSION.SDK_INT >= 30) add(MediaStore.Audio.Media.GENRE)
         }.toTypedArray()
         val songs = ArrayList<Song>()
+        val hide = store.data.value.settings.hideRecordings
         context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             columns,
@@ -114,6 +117,7 @@ class Library(private val context: Context, private val scope: CoroutineScope, s
             "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC",
         )?.use { c ->
             while (c.moveToNext()) {
+                if (hide && isRecording(c.getString(9).orEmpty())) continue
                 fun text(i: Int, fallback: String) =
                     c.getString(i)?.trim()?.takeIf { it.isNotEmpty() && it != MediaStore.UNKNOWN_STRING } ?: fallback
                 songs += Song(
@@ -126,7 +130,7 @@ class Library(private val context: Context, private val scope: CoroutineScope, s
                     track = c.getInt(6),
                     year = c.getInt(7),
                     addedAt = c.getLong(8),
-                    genre = if (columns.size > 9) text(9, "") else "",
+                    genre = if (columns.size > 10) text(10, "") else "",
                 )
             }
         }
@@ -153,8 +157,17 @@ class Library(private val context: Context, private val scope: CoroutineScope, s
         return Catalog(songs, albums, artists, genres, loaded = true)
     }
 
-    private companion object {
+    init { scope.launch { store.data.map { it.settings.hideRecordings }.distinctUntilChanged().drop(1).collect { refresh() } } }
+
+    companion object {
+        /** Where phones and recorder apps keep calls and voice notes, and what they call the files wherever they were moved to. */
+        private val PLACES = listOf("/recordings/", "/voice recorder/", "/sound_recorder/", "/soundrecorder", "/voicerecorder", "/recorder/", "/call_rec", "/callrecord", "/call record", "/call/", "/phonerecord",
+            "/phone record", "/whatsapp voice notes/", "/voice notes/", "/cube call", "/cubecallrecorder", "/truecaller", "/acrcalls")
+        private val NAMES = Regex("^(?:call[ _-]?rec|(?:incoming|outgoing)[ _-]?call|phone[ _-]?record|voice[ _-]?(?:00|rec|note|memo)|recording[ _-]?[0-9]|ptt-|\\+?[0-9]{8,14}[ _(-])", RegexOption.IGNORE_CASE)
+
+        internal fun isRecording(path: String): Boolean = path.lowercase().let { p -> PLACES.any { it in p } } || NAMES.containsMatchIn(path.substringAfterLast('/'))
+
         /** Shorter than this is a ringtone or a voice note. */
-        const val MIN_SONG_MS = 20_000
+        private const val MIN_SONG_MS = 20_000
     }
 }

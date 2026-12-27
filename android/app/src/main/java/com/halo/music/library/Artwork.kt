@@ -59,7 +59,9 @@ class Artwork(private val context: Context) {
 
     /** An online cover, kept on disk. A failure is not remembered: the network may come back. */
     private fun remote(song: Song, px: Int): Bitmap? = runCatching {
-        val file = java.io.File(context.cacheDir, "art/${com.halo.music.online.Sources.fileName(song.remoteId!!)}").apply { parentFile!!.mkdirs() }
+        val name = com.halo.music.online.Sources.fileName(song.remoteId!!)
+        // A downloaded song's cover is kept with it; Android may empty the cache at any time.
+        val file = java.io.File(keptArt, name).takeIf { it.exists() } ?: java.io.File(context.cacheDir, "art/$name").apply { parentFile!!.mkdirs() }
         if (!file.exists()) {
             val url = song.thumb!!.replace(Regex("=w\\d+-h\\d+"), "=w1000-h1000")
             val part = java.io.File(file.path + ".part")
@@ -73,6 +75,18 @@ class Artwork(private val context: Context) {
             if (scale < 1) decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
         }
     }.getOrNull()?.also { cache.put("${song.albumId}@$px", it) }
+
+    private val keptArt = java.io.File(context.filesDir, "art")
+
+    /** Puts [song]'s cover away for good, fetching it if it was never shown. A song without one is still a song. */
+    suspend fun keep(song: Song) {
+        load(song, THUMB)
+        val name = com.halo.music.online.Sources.fileName(song.remoteId ?: return)
+        val from = java.io.File(context.cacheDir, "art/$name")
+        runCatching { if (!from.exists()) remote(song, THUMB); if (from.exists()) from.copyTo(java.io.File(keptArt.apply { mkdirs() }, name), overwrite = true) }
+    }
+
+    fun forget(song: Song) { song.remoteId?.let { java.io.File(keptArt, com.halo.music.online.Sources.fileName(it)).delete() } }
 
     suspend fun colorsOf(song: Song?): CoverColors {
         if (song == null) return FALLBACK

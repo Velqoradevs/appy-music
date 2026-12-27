@@ -298,7 +298,12 @@ class HaloPlayer(
             val fetched = runCatching { youtube.fetch(item.song) }.onFailure { Log.w(TAG, "Could not fetch ${item.song.title}", it) }
             if (_now.value.item?.uid != item.uid) return@launch
             _loading.value = false
-            if (fetched.isFailure) {
+            // With no internet the queue goes on with the next song that is on the phone.
+            val here = _now.value.let { n -> n.queue.drop(n.index + 1).firstOrNull { youtube.isReady(it.song) } }
+            if (fetched.isFailure && here != null && playWhenReady && !youtube.connected()) {
+                android.widget.Toast.makeText(context, "No internet. Playing what is on your phone.", android.widget.Toast.LENGTH_SHORT).show()
+                show(here.uid)
+            } else if (fetched.isFailure) {
                 android.widget.Toast.makeText(context, "Couldn't load ${item.song.title}: ${fetched.exceptionOrNull()?.message ?: "no connection"}", android.widget.Toast.LENGTH_LONG).show()
                 setPlaying(false)
             } else {
@@ -352,7 +357,20 @@ class HaloPlayer(
     fun radio(song: Song) = play(listOf(song))
 
     /** Measures the current song and the two after it, so a plan is ready long before it is needed. */
+    private var words: Job? = null
+
+    /** The lyrics of this song and the next, once a song has been let play for a moment: skipping through a list asks for none. */
+    private fun wordsAhead() {
+        words?.cancel()
+        words = scope.launch {
+            kotlinx.coroutines.delay(3_000)
+            val state = _now.value
+            (state.index..state.index + 1).mapNotNull { state.queue.getOrNull(it)?.song }.forEach { com.halo.music.ui.LyricsFinder.prepare(it, settings) }
+        }
+    }
+
     private fun lookAhead() {
+        wordsAhead()
         val state = _now.value
         val missing = (state.index + 1..state.index + 2).mapNotNull { state.queue.getOrNull(it)?.song }.filterNot(youtube::isReady)
         // A queue that changed under a fetch wants something else now.
@@ -371,7 +389,7 @@ class HaloPlayer(
     private fun measureAhead() {
         if (!settings.automix) return
         val state = _now.value
-        analyzer.prepare((state.index..state.index + 2).mapNotNull { state.queue.getOrNull(it)?.song }.filter(youtube::isReady))
+        analyzer.prepare((state.index..state.index + (if (settings.automixPower == 2) 2 else 1)).mapNotNull { state.queue.getOrNull(it)?.song }.filter(youtube::isReady))
     }
 
     // ---- Mixing --------------------------------------------------------------
@@ -465,6 +483,48 @@ class HaloPlayer(
         deck.gain = if (abs(deck.gain - gain) < 0.02f || deck.fader == 0f) gain else deck.gain + (gain - deck.gain) * 0.12f
     }
 
+    /** The sound goes to a DAC as it is: one song at a time, with nothing done to it on the way. */
+    private val straight get() = com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput.status.value.active
+
+    /** Starts the song again from where it is, for a change that only a fresh output takes up. */
+    fun reopen() { if (_now.value.item != null) startCurrent(positionMs, playWhenReady) }
+
+    /**
+     * Mixes into the next song from wherever this one is: the mix that was planned for the pair, brought
+     * forward by whole bars so its beats still meet. Where there is nothing to mix, the next song starts.
+     */
+    fun mixNow() {
+        val state = _now.value
+        val current = state.item ?: return
+        if (stage != Stage.Idle) return
+        val next = nextIndex(state)?.let { state.queue[it] } ?: return
+        val possible = playWhenReady && !straight && active.exo.playbackState == Player.STATE_READY && youtube.isReady(next.song) &&
+            plan(current.song, next.song, state.shuffle, active.seconds, durationMs / 1000.0) != null
+        if (!possible) return next()
+        pulled = Pulled(current.uid, 0.0)
+        onTick()
+        schedule()
+    }
+
+    private class Pulled(val uid: Long, val start: Double)
+    private var pulled: Pulled? = null
+
+    private fun early(plan: TransitionPlan, uid: Long, position: Double, duration: Double): TransitionPlan {
+        val asked = pulled ?: return plan
+        val span = plan.transitionEnd - plan.transitionStart
+        val from = position + LATE_START + 1.0
+        val bar = plan.beatSeconds * 4
+        val start = when {
+            asked.start > 0 -> asked.start
+            bar > 0 && plan.transitionStart > from -> plan.transitionStart - kotlin.math.floor((plan.transitionStart - from) / bar) * bar
+            else -> from
+        }
+        // Another song by now, sought away, or so near its end that the plan was right as it stood.
+        if (asked.uid != uid || position > start + 2 || start + span > duration) { pulled = null; return plan }
+        pulled = Pulled(uid, start)
+        return plan.copy(transitionStart = start, transitionEnd = start + span)
+    }
+
     /** What is actually coming out, for the curious. */
     fun stats(): String {
         val format = active.exo.audioFormat ?: return ""
@@ -506,6 +566,7 @@ class HaloPlayer(
         val current = state.item ?: return
         // Stopping after this song means nothing may be mixed into it.
         if (_sleepAt.value == Long.MAX_VALUE) { _upcoming.value = null; return }
+        if (straight) { _upcoming.value = null; return }
         val nextAt = if (state.repeat == Repeat.ONE) null else nextIndex(state)
         val next = nextAt?.let { state.queue[it] }
         if (next == null || active.exo.playbackState != Player.STATE_READY || !youtube.isReady(next.song)) {
@@ -514,7 +575,7 @@ class HaloPlayer(
         }
         val position = active.seconds
         val duration = durationMs / 1000.0
-        val plan = plan(current.song, next.song, state.shuffle, position, duration)
+        val plan = plan(current.song, next.song, state.shuffle, position, duration)?.let { early(it, current.uid, position, duration) }
         _upcoming.value = plan?.let {
             UpcomingMix((it.transitionStart * 1000).toLong(), (it.transitionEnd * 1000).toLong(), it.transitionStyle,
                 sharesBeat(it, analyzer.analysisFor(current.song), analyzer.analysisFor(next.song)))
@@ -875,12 +936,18 @@ class HaloPlayer(
         }
     }
 
+    /** Where Android's own output should go; null leaves it to the phone. */
+    fun route(device: android.media.AudioDeviceInfo?) { active.exo.setPreferredAudioDevice(device); spare.exo.setPreferredAudioDevice(device) }
+
+    /** The DAC's volume changed, or there is no such DAC any more. */
+    fun volumeMoved() = invalidateState()
+
     // ---- The Player the system sees ----------------------------------------------
 
     override fun getState(): State {
         val state = _now.value
         val builder = State.Builder()
-            .setAvailableCommands(COMMANDS)
+            .setAvailableCommands(if (Dac.level.value == null) COMMANDS else DAC_COMMANDS)
             .setPlayWhenReady(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setRepeatMode(when (state.repeat) {
                 Repeat.OFF -> Player.REPEAT_MODE_OFF
@@ -888,6 +955,8 @@ class HaloPlayer(
                 Repeat.ONE -> Player.REPEAT_MODE_ONE
             })
             .setShuffleModeEnabled(state.shuffle)
+        // Told to the system as a remote volume, so the keys reach the DAC with the screen off too.
+        Dac.level.value?.let { builder.setDeviceInfo(DAC_DEVICE).setDeviceVolume(Math.round(it * Dac.STEPS)) }
         if (state.queue.isEmpty()) return builder.setPlaybackState(Player.STATE_IDLE).build()
         // A window of the queue: the whole library shuffled is thousands of items for the system to copy.
         windowStart = (state.index - 10).coerceAtLeast(0)
@@ -923,6 +992,9 @@ class HaloPlayer(
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> = done { setPlaying(playWhenReady) }
     override fun handlePrepare(): ListenableFuture<*> = done { }
     override fun handleStop(): ListenableFuture<*> = done { setPlaying(false) }
+    override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int): ListenableFuture<*> = done { Dac.setLevel(deviceVolume / Dac.STEPS.toFloat()) }
+    override fun handleIncreaseDeviceVolume(flags: Int): ListenableFuture<*> = done { Dac.step(1) }
+    override fun handleDecreaseDeviceVolume(flags: Int): ListenableFuture<*> = done { Dac.step(-1) }
     override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> =
         done { if (shuffleModeEnabled != _now.value.shuffle) toggleShuffle() }
 
@@ -983,6 +1055,10 @@ class HaloPlayer(
         const val SILENT_NUDGE = 0.25
         const val HEARD_NUDGE = 0.03
 
+        private val DAC_DEVICE = androidx.media3.common.DeviceInfo.Builder(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(Dac.STEPS).build()
+        private val DAC_COMMANDS: Player.Commands by lazy {
+            COMMANDS.buildUpon().addAll(Player.COMMAND_GET_DEVICE_VOLUME, Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS, Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS).build()
+        }
         val COMMANDS: Player.Commands = Player.Commands.Builder().addAll(
             Player.COMMAND_PLAY_PAUSE, Player.COMMAND_PREPARE, Player.COMMAND_STOP,
             Player.COMMAND_SEEK_TO_DEFAULT_POSITION, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,

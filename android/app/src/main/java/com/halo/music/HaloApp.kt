@@ -56,6 +56,8 @@ class HaloApp : Application() {
     val scrobbler by lazy { Scrobbler(secure) }
     val artwork by lazy { Artwork(this) }
     val performance by lazy { Performance(this) }
+    val heat by lazy { Heat(this) }
+    val downloads by lazy { com.halo.music.online.Downloads(this, youtube) }
     val updates by lazy { com.halo.music.online.Updates(this, scope) }
     val analyzer by lazy { SongAnalyzer(this) }
     val player by lazy { HaloPlayer(this, analyzer, store, youtube, scope, ::keepGoing) }
@@ -134,12 +136,14 @@ class HaloApp : Application() {
         super.onCreate()
         instance = this
         if (store.data.value.settings.performance) store.settings { it.untangled() }
+        downloads.start()
         // Set before anything is asked of the network, so nothing slips out beside it.
         routeProxy()
         scope.launch { store.data.map { d -> d.settings.let { listOf(it.proxyKind, it.proxyHost, it.proxyPort, it.proxyUser) } }.distinctUntilChanged().collect { routeProxy() } }
         scope.launch { player.now.map { it.song?.id to it.playing }.distinctUntilChanged().collect { com.halo.music.player.PlayerWidget.draw(this@HaloApp) } }
         AnalysisLog.install { message, error -> if (error != null) Log.w("HaloAnalysis", message, error) else Log.d("HaloAnalysis", message) }
         scope.launch { store.data.map { it.settings }.distinctUntilChanged().collect(player::applySound) }
+        com.halo.music.player.Dac.start(this, scope)
         // Scrobble what is playing now, and then again once it counts as a listen.
         scope.launch { player.now.map { it.song to it.playing }.distinctUntilChanged().collect { (song, playing) -> if (song != null && playing) { scrobbler.playing(song); lastFm.playing(song) } } }
         player.onListen = { song, startedAt -> scope.launch { scrobbler.played(song, startedAt); lastFm.played(song, startedAt) } }
@@ -181,6 +185,9 @@ class HaloApp : Application() {
     }
 
     companion object {
+        /** When a finger or a remote last did something, on the uptime clock. */
+        @Volatile var touchedAt = 0L
+
         private lateinit var instance: HaloApp
         fun get(): HaloApp = instance
     }

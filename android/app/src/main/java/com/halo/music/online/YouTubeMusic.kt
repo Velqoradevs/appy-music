@@ -193,6 +193,13 @@ class YouTubeMusic(private val context: Context) {
     /** On mobile data, or a Wi-Fi network that is counted like it. */
     fun metered(): Boolean = context.getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered
 
+    /** Whether there is a way out to the internet at all. */
+    fun connected(): Boolean = context.getSystemService(android.net.ConnectivityManager::class.java).let { net ->
+        net.getNetworkCapabilities(net.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }
+
+    fun keptBytes(): Long = kept.listFiles().orEmpty().sumOf { it.length() }
+
     fun cachedBytes(): Long = cache.listFiles().orEmpty().sumOf { it.length() }
 
     /** Drops streamed songs, except downloads and what is in the queue. */

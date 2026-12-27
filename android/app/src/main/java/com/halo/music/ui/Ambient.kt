@@ -43,7 +43,7 @@ fun MeshGradient(song: Song, moving: Boolean, modifier: Modifier = Modifier, bea
     LaunchedEffect(moving) {
         if (!moving) return@LaunchedEffect
         var last = withFrameNanos { it }
-        while (true) withFrameNanos { phase += (it - last) / 1e9f * 0.22f; last = it }
+        while (true) { val at = calmFrame(24); phase += ((at - last) / 1e9f).coerceAtMost(0.2f) * 0.22f; last = at }
     }
     Canvas(modifier) {
         drawRect(Color(colors[0].red * 0.34f, colors[0].green * 0.34f, colors[0].blue * 0.34f))

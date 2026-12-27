@@ -25,6 +25,8 @@ import kotlin.math.abs
 object LrcLib {
 
     private const val BASE = "https://lrclib.net/api"
+    /** Seconds two recordings may differ and still be the same one, silence at the ends included. */
+    private const val FAR = 5.0
     private const val AGENT = "AppyMusic (https://github.com/Velqoradevs/appy-music)"
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -37,40 +39,46 @@ object LrcLib {
             val seconds = (durationMs / 1000).toInt()
 
             val exact = runCatching { exactMatch(cleanTitle, cleanArtist, seconds) }.getOrNull()
-            val synced = exact ?: runCatching { bestSearchHit(cleanTitle, cleanArtist, seconds) }
-                .getOrNull()
-            synced?.let(::parseLrc)?.takeIf { it.isNotEmpty() }
+            // Words with their own times are worth a second look when the exact answer has none.
+            exact?.let(::words)?.let { return@withContext it }
+            val hits = runCatching { search(cleanTitle, cleanArtist, seconds) }.getOrDefault(emptyList())
+            hits.filter { away(it, seconds) <= 2.0 }.firstNotNullOfOrNull(::words)?.let { return@withContext it }
+            (listOfNotNull(exact) + hits).firstNotNullOfOrNull { it.text("syncedLyrics") }?.let(::parseLrc)?.takeIf { it.isNotEmpty() }
         }
 
-    private fun exactMatch(title: String, artist: String, seconds: Int): String? {
+    private fun JsonObject.text(name: String) = get(name)?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+
+    /** A published song's words, each with its own time, when it has them. */
+    private fun words(song: JsonObject): List<LyricLine>? =
+        song.text("lyricsfile")?.let { runCatching { Lyricsfile.parse(it) }.getOrNull() }?.takeIf { lines -> lines.count { it.isWordSynced } * 2 > lines.size }
+
+    /** How many seconds a published song's length is from the one playing; none when either is unknown. */
+    private fun away(song: JsonObject, seconds: Int): Double {
+        val length = song["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+        return if (seconds <= 0 || length <= 0) 0.0 else abs(length - seconds)
+    }
+
+    private fun exactMatch(title: String, artist: String, seconds: Int): JsonObject? {
         val url = "$BASE/get".toHttpUrl().newBuilder()
             .addQueryParameter("track_name", title)
             .addQueryParameter("artist_name", artist)
             .addQueryParameter("duration", seconds.toString())
             .build()
-        val body = get(url.toString()) ?: return null
-        return (json.parseToJsonElement(body) as? JsonObject)
-            ?.get("syncedLyrics")?.jsonPrimitive?.contentOrNull
+        return get(url.toString())?.let { json.parseToJsonElement(it) as? JsonObject }
     }
 
     /**
-     * Fuzzy fallback. Prefers whichever hit is closest in length to what we're
-     * actually playing — same song, different edit, would drift otherwise.
+     * Everything published under the name, the closest in length first. A live cut, a remix or a
+     * sped-up version is another length and its times fit nothing else, so those are left out.
      */
-    private fun bestSearchHit(title: String, artist: String, seconds: Int): String? {
+    private fun search(title: String, artist: String, seconds: Int): List<JsonObject> {
         val url = "$BASE/search".toHttpUrl().newBuilder()
             .addQueryParameter("track_name", title)
             .addQueryParameter("artist_name", artist)
             .build()
-        val body = get(url.toString()) ?: return null
-        val hits = json.parseToJsonElement(body) as? JsonArray ?: return null
-        return hits.mapNotNull { it as? JsonObject }
-            .filter { it["syncedLyrics"]?.jsonPrimitive?.contentOrNull?.isNotBlank() == true }
-            .minByOrNull {
-                val d = it["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0
-                abs(d - seconds)
-            }
-            ?.get("syncedLyrics")?.jsonPrimitive?.contentOrNull
+        val hits = get(url.toString())?.let { json.parseToJsonElement(it) as? JsonArray } ?: return emptyList()
+        return hits.mapNotNull { it as? JsonObject }.filter { it.text("syncedLyrics") != null || it.text("lyricsfile") != null }
+            .filter { away(it, seconds) <= FAR }.sortedBy { away(it, seconds) }
     }
 
     private fun get(url: String): String? {

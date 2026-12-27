@@ -80,29 +80,77 @@ private fun fromFile(raw: String): SongLyrics {
     return SongLyrics("In the file", raw.lines().map { LyricLine(0, it.trim()) }, false)
 }
 
-/** The file's own lyrics first, then BitChord's sources, all asked at once and taken in order of quality. */
+/** The file's own lyrics first, then the ones saved here, then every online source at once. */
 object LyricsFinder {
     private val found = ConcurrentHashMap<Long, SongLyrics>()
 
-    suspend fun find(song: Song, settings: Settings): SongLyrics? {
+    /** [early] is given lines as soon as any source has them, while a version timed word by word is still being looked for. */
+    suspend fun find(song: Song, settings: Settings, early: ((SongLyrics) -> Unit)? = null): SongLyrics? {
         val key = song.id * 31 + settings.lyricsOff.hashCode() + if (settings.online) 1 else 0
         found[key]?.let { return it }
-        // The tags are only readable once the file is open, a moment after the song starts.
-        repeat(if (song.remoteId != null) 1 else if (settings.online) 4 else 10) {
+        // The tags are only readable once the file is open, a moment after the song starts. Only the song that is playing has them open.
+        if (HaloApp.get().player.now.value.song?.id == song.id) repeat(if (song.remoteId != null) 1 else if (settings.online) 4 else 10) {
             HaloApp.get().player.embeddedLyrics()?.let { raw -> return fromFile(raw).also { found[key] = it } }
             delay(150)
         }
+        val saved = SavedLyrics.read(song)
+        if (saved != null && (!settings.online || saved.second)) return saved.first.also { found[key] = it }
         if (!settings.online) return null
+        saved?.first?.let { early?.invoke(it) }
         val asked = LyricsSource.offered.filter { it.name !in settings.lyricsOff }.toSet()
+        var shown = saved != null
+        fun lyricsOf(result: LyricsRepository.Result) = SongLyrics(result.source.label, result.lines, result.lines.any { it.timeMs > 0 })
         val result = runCatching {
             LyricsRepository.lyrics(
                 videoId = song.remoteId?.takeUnless(com.halo.music.online.Sources::isSource) ?: "local-${song.id}", title = song.title, artist = song.artist, durationMs = song.durationMs,
                 album = song.album.takeIf { song.remoteId == null && it != "Unknown Album" }, sources = asked, prioritizeSyllableSync = settings.wordLyrics,
+                onSourceResult = { _, one -> if (early != null && !shown && one != null) lyricsOf(one).takeIf { it.timed }?.let { shown = true; early(it) } },
             )
-        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull() ?: return null
-        val timed = result.lines.any { it.timeMs > 0 }
-        return SongLyrics(result.source.label, result.lines, timed).also { found[key] = it }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull() ?: return saved?.first
+        return lyricsOf(result).also { found[key] = it; SavedLyrics.write(song, it) }
     }
+
+    /** Has [song]'s lyrics waiting before anybody opens them. */
+    suspend fun prepare(song: Song, settings: Settings) { if (settings.online) runCatching { find(song, settings) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it } }
+}
+
+/** Lyrics kept on the phone, so a song seen before has them at once and a downloaded one has them with no internet. */
+internal object SavedLyrics {
+    @kotlinx.serialization.Serializable private class Word(val s: Long, val e: Long, val t: String, val y: List<List<Long>> = emptyList())
+    @kotlinx.serialization.Serializable private class Line(val s: Long, val t: String, val w: List<Word> = emptyList(), val u: Long? = null, val b: Line? = null, val end: Boolean = false)
+    @kotlinx.serialization.Serializable private class Whole(val source: String, val timed: Boolean, val lines: List<Line>)
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private const val WEEK = 7 * 86_400_000L
+    private const val MOST = 600
+
+    private fun file(song: Song) = java.io.File(java.io.File(HaloApp.get().filesDir, "lyrics").apply { mkdirs() }, song.id.toString())
+
+    /** The lyrics, and whether they are as good as they get: ones timed only by the line are looked for again after a week. */
+    suspend fun read(song: Song): Pair<SongLyrics, Boolean>? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val file = file(song).takeIf { it.exists() } ?: return@runCatching null
+            val lyrics = decode(file.readText())
+            lyrics to (lyrics.lines.any { it.isWordSynced } || System.currentTimeMillis() - file.lastModified() < WEEK)
+        }.getOrNull()
+    }
+
+    suspend fun write(song: Song, lyrics: SongLyrics) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            file(song).writeText(encode(lyrics))
+            val all = file(song).parentFile!!.listFiles().orEmpty()
+            val kept = HaloApp.get().downloads.kept.value
+            if (all.size > MOST) all.filter { it.name.toLongOrNull() !in kept }.sortedBy { it.lastModified() }.take(all.size - MOST).forEach { it.delete() }
+        }
+        Unit
+    }
+
+    fun encode(lyrics: SongLyrics) = json.encodeToString(Whole.serializer(), Whole(lyrics.source, lyrics.timed, lyrics.lines.map(::pack)))
+    fun decode(text: String) = json.decodeFromString(Whole.serializer(), text).let { SongLyrics(it.source, it.lines.map(::open), it.timed) }
+
+    private fun pack(l: LyricLine): Line = Line(l.timeMs, l.text, l.words.map { w -> Word(w.startMs, w.endMs, w.text, w.syllables.map { listOf(it.startMs, it.endMs, it.startChar.toLong(), it.endChar.toLong()) }) },
+        l.sungUntilMs, l.background?.let(::pack), l.alignment == com.music.bitchord.data.lyrics.LyricAlignment.End)
+    private fun open(l: Line): LyricLine = LyricLine(l.s, l.t, l.w.map { w -> com.music.bitchord.data.lyrics.LyricWord(w.s, w.e, w.t, w.y.map { com.music.bitchord.data.lyrics.LyricSyllable(it[0], it[1], it[2].toInt(), it[3].toInt()) }) },
+        l.u, l.b?.let(::open), if (l.end) com.music.bitchord.data.lyrics.LyricAlignment.End else com.music.bitchord.data.lyrics.LyricAlignment.Start)
 }
 
 @Composable
@@ -110,7 +158,7 @@ fun LyricsPane(song: Song, settings: Settings) {
     val player = HaloApp.get().player
     val state by produceState<Result<SongLyrics?>?>(null, song, settings.online, settings.lyricsOff, settings.wordLyrics) {
         value = null
-        value = Result.success(LyricsFinder.find(song, settings))
+        value = Result.success(LyricsFinder.find(song, settings) { value = Result.success(it) })
     }
     val lyrics = state?.getOrNull()
     if (state == null) return SearchingLyrics()
@@ -128,7 +176,9 @@ fun LyricsPane(song: Song, settings: Settings) {
         var at = player.positionMs.toDouble()
         var last = 0L
         while (true) {
-            if (!settings.lyricMotion) { delay(60); at = player.positionMs.toDouble() }
+            // Paused, nothing moves, so nothing is asked of the screen either.
+            if (!player.now.value.playing) { delay(120); last = 0L; at = player.positionMs.toDouble() }
+            else if (!settings.lyricMotion) { delay(60); at = player.positionMs.toDouble() }
             else withFrameMillis { frame ->
                 val step = if (last == 0L) 0L else (frame - last).coerceIn(0, 100)
                 last = frame
@@ -177,7 +227,11 @@ fun LyricsPane(song: Song, settings: Settings) {
             ) {
                 if (line.isGap) { if (active) GapDots(clock, line.timeMs, lines.getOrNull(index + 1)?.timeMs ?: (line.timeMs + 4_000)) else Box(Modifier.height(8.dp)) }
                 else LyricText(line, clock, style, singing = active && line.isWordSynced && settings.lyricMotion, glow = !settings.autoOptimise || settings.glassMode == 0) { fade.value }
-                line.background?.let { Label(it.text, Type.Headline, Color.White, Modifier.padding(top = 4.dp).graphicsLayer { alpha = fade.value * 0.62f }, lines = 4) }
+                val under = line.background
+                if (under != null && active && under.isWordSynced && settings.lyricMotion) Box(Modifier.padding(top = 4.dp).graphicsLayer { alpha = 0.72f }) {
+                    LyricText(under, clock, remember(style) { style.copy(fontSize = style.fontSize * 0.62f, lineHeight = style.lineHeight * 0.66f) }, singing = true, glow = false) { 1f }
+                }
+                else under?.let { Label(it.text, Type.Headline, Color.White, Modifier.padding(top = 4.dp).graphicsLayer { alpha = fade.value * 0.62f }, lines = 4) }
             }
         }
         item { Label("Lyrics: ${lyrics.source}", Type.Caption, palette.dim, Modifier.padding(top = 26.dp)) }
@@ -209,7 +263,13 @@ private fun pieces(line: LyricLine, layout: androidx.compose.ui.text.TextLayoutR
 private fun LyricText(line: LyricLine, clock: State<Long>, style: TextStyle, singing: Boolean, glow: Boolean, fade: () -> Float) {
     var layout by remember(line, style) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     val parts = remember(line, layout, singing) { layout?.takeIf { singing }?.let { pieces(line, it) } }
-    BasicText(line.text, Modifier.graphicsLayer { alpha = if (singing) 1f else fade() }.drawWithContent {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(8)
+    // Only words long enough to be held, and only while their line is sung. A word broken over two rows goes without.
+    val halos = remember(parts, glow) {
+        if (!glow || parts == null) emptyMap() else parts.groupBy { it.word }.filterValues { it.size == 1 }.keys.filter { line.words[it].let { w -> w.endMs - w.startMs > 700 } }
+            .associateWith { measurer.measure(line.words[it].text.trim(), style, softWrap = false, maxLines = 1) }
+    }
+    BasicText(line.text, Modifier.graphicsLayer { alpha = if (singing) 1f else fade(); clip = false }.drawWithContent {
         val text = layout
         if (parts == null || text == null) return@drawWithContent drawContent()
         val t = clock.value
@@ -221,16 +281,17 @@ private fun LyricText(line: LyricLine, clock: State<Long>, style: TextStyle, sin
             val sung = ((whole - p.from) / (p.to - p.from).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
             val rise = lift * 4.dp.toPx()
             translate(top = -rise) {
+                // A held word glows from its own letters. It is the word alone, so there is no edge to cut the light off at.
+                val kept = ((word.endMs - word.startMs - 700) / 1_300f).coerceIn(0f, 1f)
+                if (glow && kept > 0f && lift > 0.05f) halos[p.word]?.let { halo ->
+                    drawText(halo, Color.White.copy(alpha = 0.02f + 0.3f * sung * lift), Offset(p.box.left, p.box.top), shadow = androidx.compose.ui.graphics.Shadow(Color.White.copy(alpha = 0.75f * kept * lift * sung), Offset.Zero, 26f))
+                }
                 clipRect(p.box.left - 3f, p.box.top - 8f, p.box.right + 3f, p.box.bottom + 8f) {
                     if (sung < 1f) drawText(text, Color.White.copy(alpha = 0.36f))
                     if (sung > 0f) {
                         val x = p.box.left + (p.box.width + edge) * sung
                         if (sung >= 1f) drawText(text, Color.White) else drawText(text, Brush.horizontalGradient(0f to Color.White, 1f to Color.Transparent, startX = x - edge, endX = x))
                     }
-                }
-                val kept = ((word.endMs - word.startMs - 700) / 1_300f).coerceIn(0f, 1f)
-                if (glow && kept > 0f && lift > 0.05f) clipRect(p.box.left - 24f, p.box.top - 24f, p.box.left + p.box.width * sung + 12f, p.box.bottom + 24f) {
-                    drawText(text, Color.White.copy(alpha = 0.5f * lift), shadow = androidx.compose.ui.graphics.Shadow(Color.White.copy(alpha = 0.5f * kept * lift), Offset.Zero, 22f))
                 }
             }
         }

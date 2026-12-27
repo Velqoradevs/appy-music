@@ -23,7 +23,7 @@ sealed interface Route {
     data object Genres : Route
     data object SettingsPage : Route
     data object GlassPage : Route
-    data object LooksPage : Route
+    data class SettingsPart(val part: Part) : Route
     data object AccountsPage : Route
     data object SpotifyPage : Route
     /** Imports the playlist behind a link; [shared] is what another app sent. */
@@ -36,7 +36,7 @@ sealed interface Route {
     data object ReplayPage : Route
 }
 
-enum class SongKind(val title: String) { ALL("Songs"), ONLINE("YouTube Music"), FAVOURITES("Favourites"), RECENT("Recently Played"), ADDED("Latest Songs"), HEAVY("Heavy Rotation") }
+enum class SongKind(val title: String) { ALL("Songs"), ONLINE("YouTube Music"), FAVOURITES("Favourites"), DOWNLOADS("Downloads"), RECENT("Recently Played"), ADDED("Latest Songs"), HEAVY("Heavy Rotation") }
 
 /** What is asked of the listener over everything else. */
 sealed interface Sheet {

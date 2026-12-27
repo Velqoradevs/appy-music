@@ -93,7 +93,12 @@ class MainActivity : ComponentActivity() {
             val chosen by HaloApp.get().store.data.collectAsState()
             val level by HaloApp.get().performance.level.collectAsState()
             // Only what is drawn is eased; the listener's own choices stay as they are.
-            val user = androidx.compose.runtime.remember(chosen, level) { if (chosen.settings.autoOptimise) chosen.copy(settings = chosen.settings.eased(level)) else chosen }
+            val heat by HaloApp.get().heat.level.collectAsState()
+            val warm = heat >= 2 && chosen.settings.stayCool
+            val user = androidx.compose.runtime.remember(chosen, level, warm) {
+                val eased = if (chosen.settings.autoOptimise) chosen.settings.eased(level) else chosen.settings
+                chosen.copy(settings = if (warm) eased.cooled() else eased)
+            }
             LaunchedEffect(chosen.settings.autoOptimise) { HaloApp.get().performance.run { if (chosen.settings.autoOptimise) watch(this@MainActivity) else rest() } }
             val now by HaloApp.get().player.now.collectAsState()
             val look = user.settings.glass
@@ -103,7 +108,7 @@ class MainActivity : ComponentActivity() {
             HaloTheme(user.settings, stain.takeIf { look.stain > 0f && now.song != null }, stain.takeIf { user.settings.coverAccent && now.song != null }) {
                 LaunchedEffect(user.settings.theme) { styleBars(nav.playerOpen) }
                 val view = androidx.compose.ui.platform.LocalView.current
-                LaunchedEffect(user.settings.highRefresh, user.settings.refreshRate) { askForRate(user.settings, view) }
+                LaunchedEffect(user.settings.lock60, user.settings.highRefresh, user.settings.refreshRate, touched || user.settings.lock60) { askForRate(user.settings, view, touched || !user.settings.stayCool) }
                 if (allowed || user.settings.started && user.settings.online) Root(nav, user, chosen.settings, ::styleBars)
                 else Welcome(refused, user.settings.started, onOnline = { HaloApp.get().store.settings { it.copy(started = true, online = true) } }) {
                     HaloApp.get().store.settings { it.copy(started = true, online = false) }
@@ -115,13 +120,13 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Asks the screen for a rate, straight away. Android may still lower it when the phone is hot or low on battery. */
-    private fun askForRate(settings: com.halo.music.library.Settings, view: android.view.View) = runCatching {
+    private fun askForRate(settings: com.halo.music.library.Settings, view: android.view.View, moving: Boolean) = runCatching {
         val modes = screenModes(this)
-        val mode = if (!settings.highRefresh) null else modes.firstOrNull { it.refreshRate.roundToInt() == settings.refreshRate } ?: modes.maxByOrNull { it.refreshRate }
+        val mode = if (settings.lock60) modes.sixty() else if (!settings.highRefresh || !moving) null else modes.firstOrNull { it.refreshRate.roundToInt() == settings.refreshRate } ?: modes.maxByOrNull { it.refreshRate }
         window.attributes = window.attributes.apply { preferredDisplayModeId = mode?.modeId ?: 0 }
         if (Build.VERSION.SDK_INT >= 35) {
-            window.setFrameRatePowerSavingsBalanced(mode == null)
-            view.requestedFrameRate = mode?.refreshRate ?: android.view.View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
+            window.setFrameRatePowerSavingsBalanced(mode == null || settings.lock60)
+            view.requestedFrameRate = (if (settings.lock60) 60f else mode?.refreshRate) ?: android.view.View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
         }
     }
 
@@ -171,6 +176,26 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(OPEN_PLAYER, false) == true) nav.playerOpen = true
     }
 
+    /** The screen is being used. A fast screen redraws, and heats, far more, so it is asked for only then. */
+    private var touched by mutableStateOf(true)
+    private val hands = android.os.Handler(android.os.Looper.getMainLooper())
+    private val rested = Runnable { touched = false }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        HaloApp.touchedAt = android.os.SystemClock.uptimeMillis()
+        if (event.actionMasked != android.view.MotionEvent.ACTION_MOVE) { touched = true; hands.removeCallbacks(rested); hands.postDelayed(rested, 6_000) }
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) com.halo.music.ui.Ambient.touched()
+        return super.dispatchTouchEvent(event)
+    }
+
+    /** While the app drives a DAC, the keys set the DAC's volume: the phone's own no longer reaches it. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val by = when (event.keyCode) { android.view.KeyEvent.KEYCODE_VOLUME_UP -> 1; android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> -1; else -> 0 }
+        if (by == 0 || com.halo.music.player.Dac.level.value == null) return super.dispatchKeyEvent(event)
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) com.halo.music.player.Dac.step(by)
+        return true
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openFrom(intent)
@@ -178,6 +203,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        hands.postDelayed(rested, 6_000)
         checkAccess()
         if (HaloApp.get().store.data.value.settings.autoOptimise) HaloApp.get().performance.watch(this)
         HaloApp.get().store.data.value.settings.let { if (it.online && it.updateCheck && it.started || it.online && it.updateCheck && allowed) HaloApp.get().updates.glance() }
@@ -186,6 +212,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        hands.removeCallbacks(rested)
         controller?.let(MediaController::releaseFuture)
         controller = null
         HaloApp.get().performance.rest()
@@ -266,3 +293,6 @@ internal fun screenModes(activity: android.app.Activity): List<android.view.Disp
     @Suppress("DEPRECATION") val screen = activity.windowManager.defaultDisplay
     return screen.supportedModes.filter { it.physicalWidth == screen.mode.physicalWidth }
 }
+
+/** The mode nearest to sixty frames a second, and never one that is slower when there is a choice. */
+internal fun List<android.view.Display.Mode>.sixty(): android.view.Display.Mode? = filter { it.refreshRate > 58f }.minByOrNull { it.refreshRate } ?: maxByOrNull { it.refreshRate }

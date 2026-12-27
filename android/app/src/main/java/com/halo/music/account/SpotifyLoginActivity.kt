@@ -47,13 +47,8 @@ class SpotifyLoginActivity : ComponentActivity() {
                     return request.url.scheme != "https" || HOSTS.none { name == it || name.endsWith(".$it") }
                 }
                 override fun onPageStarted(view: WebView, url: String?, icon: android.graphics.Bitmap?) { host.text = android.net.Uri.parse(url.orEmpty()).host.orEmpty() }
-                override fun onPageFinished(view: WebView, url: String?) {
-                    if (isFinishing || url?.startsWith(SpotifyWeb.PLAYER) != true) return
-                    val session = SpotifyWeb.sessionIn(CookieManager.getInstance().getCookie(SpotifyWeb.PLAYER)) ?: return
-                    HaloApp.get().spotifyWeb.signIn(session)
-                    Toast.makeText(this@SpotifyLoginActivity, "Signed in to Spotify", Toast.LENGTH_SHORT).show()
-                    finish()
-                }
+                override fun onPageFinished(view: WebView, url: String?) { take() }
+                override fun doUpdateVisitedHistory(view: WebView, url: String?, again: Boolean) { take() }
             }
             loadUrl("https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F")
         }
@@ -71,6 +66,22 @@ class SpotifyLoginActivity : ComponentActivity() {
         setContentView(root)
         onBackPressedDispatcher.addCallback(this) { if (web.canGoBack()) web.goBack() else finish() }
     }
+
+    /**
+     * Spotify's player says "Playback disabled" inside an app, and never finishes loading. Its sign-in is
+     * already done by then, so the page is not waited for: the session is looked for all along.
+     */
+    private fun take() {
+        if (isFinishing || isDestroyed) return
+        val cookies = CookieManager.getInstance()
+        val session = listOf(SpotifyWeb.PLAYER, "https://accounts.spotify.com").firstNotNullOfOrNull { SpotifyWeb.sessionIn(cookies.getCookie(it)) } ?: return
+        HaloApp.get().spotifyWeb.signIn(session)
+        Toast.makeText(this, "Signed in to Spotify", Toast.LENGTH_SHORT).show()
+        finish()
+    }
+    private val look = object : Runnable { override fun run() { take(); if (!isFinishing) web.postDelayed(this, 800) } }
+    override fun onStart() { super.onStart(); web.postDelayed(look, 800) }
+    override fun onStop() { web.removeCallbacks(look); super.onStop() }
 
     override fun onDestroy() {
         web.destroy()
