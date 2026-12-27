@@ -44,7 +44,7 @@ struct MiniPlayer: View {
         HStack(spacing: 10) {
             Button(action: open) {
                 HStack(spacing: 10) {
-                    Cover(song: player.song, corner: 6).frame(width: 32)
+                    Cover(song: player.song, corner: 6).frame(width: 32).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Dock.shared.cover = $0 }
                     VStack(alignment: .leading, spacing: 0) {
                         Text(player.song?.title ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
                         Text(player.mix.map { "Mixing from \($0.from.title)" } ?? player.song?.artist ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -137,10 +137,10 @@ struct Home: View {
                                 Text(song.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                 Text(song.artist).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                             }.frame(width: 150, alignment: .leading)
-                        }.buttonStyle(.plain).contextMenu { SongMenu(song: song) }
+                        }.buttonStyle(Press()).contextMenu { SongMenu(song: song) }
                     }
-                }.padding(.horizontal, 20)
-            }
+                }.scrollTargetLayout()
+            }.contentMargins(.horizontal, 20, for: .scrollContent).scrollTargetBehavior(.viewAligned)
         }
     }
 }
@@ -154,8 +154,8 @@ struct FeedShelf: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(shelf.tiles) { tile in FeedTile(tile: tile) }
-                }.padding(.horizontal, 20)
-            }
+                }.scrollTargetLayout()
+            }.contentMargins(.horizontal, 20, for: .scrollContent).scrollTargetBehavior(.viewAligned)
         }
     }
 }
@@ -165,9 +165,9 @@ struct FeedTile: View {
     @Environment(Player.self) private var player
     var body: some View {
         if let song = tile.song {
-            Button { player.radio(song) } label: { card }.buttonStyle(.plain).contextMenu { SongMenu(song: song) }
+            Button { player.radio(song) } label: { card }.buttonStyle(Press()).contextMenu { SongMenu(song: song) }
         } else {
-            NavigationLink { YouTubePage(tile: tile) } label: { card }.buttonStyle(.plain)
+            NavigationLink { YouTubePage(tile: tile) } label: { card }.buttonStyle(Press())
         }
     }
     private var card: some View {

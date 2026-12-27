@@ -23,8 +23,9 @@ struct NowPlaying: View {
             let height = screen.size.height + screen.safeAreaInsets.top + screen.safeAreaInsets.bottom
             ZStack {
                 Backdrop(song: player.song).clipShape(.rect(cornerRadius: place > 0 ? 40 : 0, style: .continuous)).ignoresSafeArea()
-                content
+                content(height, screen.safeAreaInsets.top)
             }
+            .coordinateSpace(.named("page"))
             .offset(y: place * height)
             .background { Color.black.opacity(0.45 * (1 - place)).ignoresSafeArea() }
             .gesture(DragGesture(minimumDistance: 16)
@@ -32,11 +33,11 @@ struct NowPlaying: View {
                 .onEnded { drag in
                     guard page == .cover, !closing else { return }
                     let speed = drag.velocity.height
-                    if speed > 700 || (drag.translation.height > height * 0.22 && speed > -200) { close(speed / height) } else { withAnimation(.spring(duration: 0.4, bounce: 0.1)) { place = 0 } }
+                    if speed > 700 || (drag.translation.height > height * 0.22 && speed > -200) { close(speed / height) } else { withAnimation(Dock.spring) { place = 0 } }
                 })
         }
         .environment(\.colorScheme, .dark)
-        .onAppear { withAnimation(.spring(duration: 0.45, bounce: 0)) { place = 0 } }
+        .onAppear { withAnimation(Dock.spring) { place = 0 } }
         .onChange(of: player.song == nil) { _, none in if none { close() } }
         .fullScreenCover(isPresented: $ambient) { AmbientPage() }
     }
@@ -45,21 +46,22 @@ struct NowPlaying: View {
     private func close(_ speed: Double = 0) {
         guard !closing else { return }
         closing = true
-        withAnimation(.interpolatingSpring(duration: 0.38, bounce: 0, initialVelocity: speed / max(0.2, 1 - place)), completionCriteria: .logicallyComplete) { place = 1 } completion: { gone() }
+        withAnimation(.interpolatingSpring(duration: 0.45, bounce: 0, initialVelocity: speed / max(0.2, 1 - place)), completionCriteria: .logicallyComplete) { place = 1 } completion: { gone() }
     }
 
-    private var content: some View {
-        VStack(spacing: 0) {
+    private func content(_ travel: Double, _ top: Double) -> some View {
+        let fly = Fly(place: place, travel: travel, top: top)
+        return VStack(spacing: 0) {
             Capsule().fill(.white.opacity(0.4)).frame(width: 40, height: 5).padding(.top, 8).padding(.bottom, 10)
                 .frame(maxWidth: .infinity).contentShape(.rect).onTapGesture { close() }.accessibilityLabel("Close").accessibilityAddTraits(.isButton).accessibilityIdentifier("close")
             if page == .cover {
                 Spacer(minLength: 0)
-                MixCover().padding(.horizontal, 28)
+                MixCover().modifier(fly).padding(.horizontal, 28).zIndex(1)
                 Spacer(minLength: 0)
                 heading.padding(.horizontal, 28)
             } else {
                 HStack(spacing: 12) {
-                    Cover(song: player.song, corner: 8).frame(width: 56)
+                    Cover(song: player.song, corner: 8).frame(width: 56).modifier(fly).zIndex(1)
                     heading
                 }.padding(.horizontal, 24).padding(.bottom, 8)
                 if page == .lyrics { LyricsPage() } else { QueuePage() }
@@ -122,6 +124,36 @@ struct NowPlaying: View {
             Spacer()
             RoundButton(symbol: "list.bullet", label: "Queue", on: page == .queue) { page = page == .queue ? .cover : .queue }
         }.padding(.horizontal, 26)
+    }
+}
+
+/// Where the mini player's cover is, so the big one can leave from there and come home to it.
+@MainActor @Observable final class Dock {
+    static let shared = Dock()
+    static let spring = Animation.spring(duration: 0.45, bounce: 0)
+    var cover: CGRect?
+}
+
+/// Carries the player's cover between its own place and the mini player's while the page moves under it.
+struct Fly: ViewModifier {
+    let place: Double, travel: Double, top: Double
+    @State private var here = CGRect.zero
+    @Environment(\.accessibilityReduceMotion) private var still
+    func body(content: Content) -> some View {
+        let home = still ? nil : Dock.shared.cover
+        let small = home.map { here.width > 0 ? $0.width / here.width : 1 } ?? 1
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("page")) } action: { here = $0 }
+            .scaleEffect(1 + (small - 1) * place, anchor: .topLeading)
+            // The page has already moved it down by its own travel; the rest of the way is measured from there.
+            .offset(x: home.map { ($0.minX - here.minX) * place } ?? 0, y: home.map { ($0.minY - here.minY - top - travel) * place } ?? 0)
+    }
+}
+
+/// Dips under a finger, and springs back.
+struct Press: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(configuration.isPressed ? 0.96 : 1).opacity(configuration.isPressed ? 0.85 : 1).animation(.spring(duration: 0.3, bounce: 0.2), value: configuration.isPressed)
     }
 }
 
