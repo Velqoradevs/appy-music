@@ -237,6 +237,7 @@ private typealias Song = AppyMusic.Song
         let server: Server = Server(name: "Test Server", url: "http://localhost:8123", user: "test")
         let key: String = "server-" + server.id
         Secrets.set(key, password)
+        XCTAssertEqual(Secrets.get(key), password, "the keychain did not keep the password")
         return server
     }
 

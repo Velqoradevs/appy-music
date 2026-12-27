@@ -76,6 +76,7 @@ jobs:
           set -o pipefail
           WHAT=build-for-testing; TO='generic/platform=iOS Simulator'; ARCH="arm64 x86_64"
           for n in 1 2 3; do xcodebuild -resolvePackageDependencies -project AppyMusic.xcodeproj -derivedDataPath DerivedData > resolve.log 2>&1 && break; echo 'Packages did not arrive; again'; sleep 10; done
+          # Signed to run on this Mac: iOS gives an unsigned app no keychain, and passwords and the sign-in live there.
           # One file that never finishes compiling can take the whole Mac down with it, log and all. It is named and stopped first.
           ( set +e +o pipefail; while sleep 20; do ps -Ao pid=,etime=,rss=,args= | grep '[s]wift-frontend' | while read -r PID TIME MB ARGS; do
               case "$TIME" in 0[0-6]:*) SLOW=;; *) SLOW=yes;; esac
@@ -84,7 +85,7 @@ jobs:
               fi; done; done ) &
           GUARD=$!; trap 'kill $GUARD 2> /dev/null || true' EXIT
           xcodebuild $WHAT -project AppyMusic.xcodeproj -scheme AppyMusic -configuration Release -destination "$TO" -derivedDataPath DerivedData \
-            -skipPackagePluginValidation -skipMacroValidation ENABLE_TESTABILITY=YES ARCHS="$ARCH" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO > build.log 2>&1 \
+            -skipPackagePluginValidation -skipMacroValidation ENABLE_TESTABILITY=YES ARCHS="$ARCH" ONLY_ACTIVE_ARCH=NO CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES > build.log 2>&1 \
             || { set +e; grep -E 'error:|fatal|Undefined|ld: |^[0-9]+\.[[:space:]]' build.log | sort -u | cut -c1-400 | head -60; echo '--- the end of it'; grep -vE '^\s*(cd|export|/Applications|builtin)' build.log | tail -60 | cut -c1-400; exit 1; }
           tail -2 build.log
       - name: Where it stopped
