@@ -13,6 +13,8 @@ struct NowPlaying: View {
     /// How far down the page is: 0 open, 1 off the screen. One number for opening, dragging and closing, so they never argue.
     @State private var place = 1.0
     @State private var closing = false
+    /// Where the mini player's cover is, read once as each movement starts. Watching it instead made the page measure itself without end.
+    @State private var home = Dock.shared.cover
     @State private var ambient = false
     enum Page { case cover, lyrics, queue }
 
@@ -29,7 +31,7 @@ struct NowPlaying: View {
             .offset(y: place * height)
             .background { Color.black.opacity(0.45 * (1 - place)).ignoresSafeArea() }
             .gesture(DragGesture(minimumDistance: 16)
-                .onChanged { if page == .cover, !closing { place = max(0, $0.translation.height) / height } }
+                .onChanged { if page == .cover, !closing { if place == 0 { home = Dock.shared.cover }; place = max(0, $0.translation.height) / height } }
                 .onEnded { drag in
                     guard page == .cover, !closing else { return }
                     let speed = drag.velocity.height
@@ -46,11 +48,12 @@ struct NowPlaying: View {
     private func close(_ speed: Double = 0) {
         guard !closing else { return }
         closing = true
+        if place == 0 { home = Dock.shared.cover }
         withAnimation(.interpolatingSpring(duration: 0.45, bounce: 0, initialVelocity: speed / max(0.2, 1 - place)), completionCriteria: .logicallyComplete) { place = 1 } completion: { gone() }
     }
 
     private func content(_ travel: Double, _ top: Double) -> some View {
-        let fly = Fly(place: place, travel: travel, top: top)
+        let fly = Fly(place: place, travel: travel, top: top, dock: home)
         return VStack(spacing: 0) {
             Capsule().fill(.white.opacity(0.4)).frame(width: 40, height: 5).padding(.top, 8).padding(.bottom, 10)
                 .frame(maxWidth: .infinity).contentShape(.rect).onTapGesture { close() }.accessibilityLabel("Close").accessibilityAddTraits(.isButton).accessibilityIdentifier("close")
@@ -128,22 +131,24 @@ struct NowPlaying: View {
 }
 
 /// Where the mini player's cover is, so the big one can leave from there and come home to it.
-@MainActor @Observable final class Dock {
+@MainActor final class Dock {
     static let shared = Dock()
     static let spring = Animation.spring(duration: 0.45, bounce: 0)
     var cover: CGRect?
+    /// To the nearest point. Finer than that a moving page never measures the same twice, and every new answer would lay it out again.
+    nonisolated static func settled(_ r: CGRect) -> CGRect { CGRect(x: r.minX.rounded(), y: r.minY.rounded(), width: r.width.rounded(), height: r.height.rounded()) }
 }
 
 /// Carries the player's cover between its own place and the mini player's while the page moves under it.
 struct Fly: ViewModifier {
-    let place: Double, travel: Double, top: Double
+    let place: Double, travel: Double, top: Double, dock: CGRect?
     @State private var here = CGRect.zero
     @Environment(\.accessibilityReduceMotion) private var still
     func body(content: Content) -> some View {
-        let home = still ? nil : Dock.shared.cover
+        let home = still ? nil : dock
         let small = home.map { here.width > 0 ? $0.width / here.width : 1 } ?? 1
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("page")) } action: { here = $0 }
+            .onGeometryChange(for: CGRect.self) { Dock.settled($0.frame(in: .named("page"))) } action: { if place == 0 || here == .zero { here = $0 } }
             .scaleEffect(1 + (small - 1) * place, anchor: .topLeading)
             // The page has already moved it down by its own travel; the rest of the way is measured from there.
             .offset(x: home.map { ($0.minX - here.minX) * place } ?? 0, y: home.map { ($0.minY - here.minY - top - travel) * place } ?? 0)

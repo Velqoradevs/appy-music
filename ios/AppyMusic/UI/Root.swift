@@ -44,7 +44,7 @@ struct MiniPlayer: View {
         HStack(spacing: 10) {
             Button(action: open) {
                 HStack(spacing: 10) {
-                    Cover(song: player.song, corner: 6).frame(width: 32).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Dock.shared.cover = $0 }
+                    Cover(song: player.song, corner: 6).frame(width: 32).onGeometryChange(for: CGRect.self) { Dock.settled($0.frame(in: .global)) } action: { Dock.shared.cover = $0 }
                     VStack(alignment: .leading, spacing: 0) {
                         Text(player.song?.title ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
                         Text(player.mix.map { "Mixing from \($0.from.title)" } ?? player.song?.artist ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
