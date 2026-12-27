@@ -72,13 +72,54 @@ The Android app has been run on real phones, and its TV side on an emulator, not
 
 ### On an iPhone
 
-The file is not signed, so a sideloading tool has to sign it with your own Apple ID:
+The file is not signed, so it has to be signed with your own Apple ID as it is installed. Pick the way that fits you:
+
+| You have | Use |
+|---|---|
+| Only an iPhone, on **iOS 27 or newer** | [SideStore, without a computer](#sidestore-without-a-computer-ios-27-or-newer) |
+| An iPhone on **iOS 18 to 26** | [SideStore, with a computer once](#sidestore-with-a-computer-once-ios-18-to-26), and never again after that |
+| A computer you always have nearby | [Sideloadly or AltStore](#sideloadly-or-altstore-with-a-computer) |
+
+#### SideStore, without a computer (iOS 27 or newer)
+
+[SideStore](https://sidestore.io) installs and renews apps on the iPhone itself. Its own guide still asks for a computer the first time. [SideInstaller](https://github.com/FrizzleM/SideInstaller), a separate project, does that first step on the iPhone.
+
+1. Join a Wi-Fi network. From the App Store, get [WireGuard](https://apps.apple.com/app/id1441195209) and [a-Shell mini](https://apps.apple.com/app/id1543537943), both free.
+2. Follow the steps on **[sideinstaller.net/install.html](https://sideinstaller.net/install.html)**. They add a connection named Loopback to WireGuard, pair the iPhone with itself, and install SideInstaller.
+3. When iOS asks, trust your Apple ID under *Settings, General, VPN & Device Management*, and switch on *Developer Mode* under *Settings, Privacy & Security*.
+4. With Loopback on, open SideInstaller, sign in and tap **Install SideStore**.
+5. [Install Appy Music in SideStore](#install-appy-music-in-sidestore).
+
+> **Before you start:** these tools are made by other people, not by Appy Music, and they ask for your Apple ID and password. Use only the addresses above. SideInstaller's maker warns that `sideinstaller.com` is a fake. If you would rather not use your main Apple ID, a second one works too.
+>
+> Since about 20 December 2026 Apple has been refusing many of these sign-ins with *error -29004*. It does not mean your password is wrong. Use the newest SideInstaller, which tries again by itself.
+
+#### SideStore, with a computer once (iOS 18 to 26)
+
+1. On a Windows, Mac or Linux computer, follow [SideStore's own guide](https://docs.sidestore.io/docs/installation/prerequisites). It uses a USB cable and a free program called iloader.
+2. Finish the steps on the iPhone, up to the first refresh of SideStore. The computer is not needed after that.
+3. [Install Appy Music in SideStore](#install-appy-music-in-sidestore).
+
+#### Install Appy Music in SideStore
+
+1. On the iPhone, open the [download page](https://github.com/Velqoradevs/appy-music/releases/latest) in Safari and download the iPhone file, which ends in `.ipa`. It lands in the Files app, under Downloads.
+2. Join Wi-Fi and switch on the WireGuard connection you made for SideStore.
+3. In SideStore, open **My Apps**, tap **+** and choose the file.
+4. Open Appy Music from the Home Screen.
+
+**Keep it working:** with a free Apple ID an app runs for 7 days at a time. Open SideStore before that, with Wi-Fi and WireGuard on, and tap the days counter next to Appy Music. SideStore also tries to do this in the background. A free Apple ID allows three such apps at once, SideStore included.
+
+**To update:** install the newer `.ipa` the same way, over the old one. Do not delete the app first, or its songs and playlists go with it.
+
+#### Sideloadly or AltStore, with a computer
 
 1. Install [Sideloadly](https://sideloadly.io) or [AltStore](https://altstore.io) on your computer, and connect the iPhone.
 2. Open the `.ipa` file in it and sign in with your Apple ID.
 3. On the iPhone, trust yourself under *Settings, General, VPN & Device Management*, and switch on *Developer Mode* under *Privacy & Security* if it asks.
 
 With a free Apple ID the app has to be renewed every 7 days, which these tools can do for you. With a paid developer account it lasts a year.
+
+These steps come from each project's own guide in December 2026. Appy Music has not been installed this way on a real iPhone yet, so please [tell us](https://github.com/Velqoradevs/appy-music/issues) how it goes.
 
 ## What it does
 
