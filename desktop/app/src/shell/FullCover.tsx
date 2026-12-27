@@ -1,5 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { highestArtwork, sizedArtwork } from '@/lib/artwork';
+import { sizedArtwork } from '@/lib/artwork';
+
+/** Sharp on a tall window, and a fraction of the largest there is, so it comes quickly. */
+const SHARP = 1200;
 
 /**
  * The cover as large as the window is tall, melting into the player's own
@@ -21,7 +24,7 @@ export function FullCover({ url, shown, aside, children }: { url: string | null;
       setReady(url);
     };
     image.onload = show;
-    image.src = highestArtwork(url);
+    image.src = sizedArtwork(url, SHARP);
     return () => {
       gone = true;
     };
@@ -34,8 +37,10 @@ export function FullCover({ url, shown, aside, children }: { url: string | null;
       className="full-cover"
       data-aside={aside || undefined}
     >
-      {before && <img src={sizedArtwork(before, 600)} alt="" referrerPolicy="no-referrer" className={picture} />}
-      {ready && <img key={ready} src={highestArtwork(ready)} alt="" referrerPolicy="no-referrer" className={`${picture} animate-fade-in`} />}
+      {/* The small picture the bar already has, softened, until the sharp one is here: never an empty page. */}
+      {url && url !== ready && <img src={sizedArtwork(url, 34)} alt="" referrerPolicy="no-referrer" className={`${picture} scale-110 blur-[14px]`} />}
+      {before && url === ready && <img src={sizedArtwork(before, SHARP)} alt="" referrerPolicy="no-referrer" className={picture} />}
+      {ready && url === ready && <img key={ready} src={sizedArtwork(ready, SHARP)} alt="" referrerPolicy="no-referrer" className={`${picture} animate-fade-in`} />}
       {children}
     </div>
   );
