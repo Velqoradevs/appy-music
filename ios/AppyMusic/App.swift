@@ -33,13 +33,20 @@ import SwiftUI
         player = Player(store: store, library: library, analyzer: analyzer, fetcher: fetcher)
     }
 
+    #if targetEnvironment(simulator)
+    /// The tests bring a music server of their own.
+    private func useTestServer() {
+        guard let address = ProcessInfo.processInfo.environment["APPY_SERVER"], store.settings.servers.isEmpty else { return }
+        let mine: Server = Server(name: "Test Server", url: address, user: "test")
+        let key: String = "server-" + mine.id
+        Secrets.set(key, "sesame")
+        store.settings.servers = [mine]
+    }
+    #endif
+
     func begin() async {
         #if targetEnvironment(simulator)
-        if let server = ProcessInfo.processInfo.environment["APPY_SERVER"], store.settings.servers.isEmpty {
-            let mine = Server(name: "Test Server", url: server, user: "test")
-            Secrets.set("server-" + mine.id, "sesame")
-            store.settings.servers = [mine]
-        }
+        useTestServer()
         // The tests hand over songs this way; a real phone has the Files app.
         if let seed = ProcessInfo.processInfo.environment["APPY_SEED"],
            let files = try? FileManager.default.contentsOfDirectory(at: URL(filePath: seed), includingPropertiesForKeys: nil) {

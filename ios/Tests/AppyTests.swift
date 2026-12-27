@@ -130,8 +130,7 @@ private typealias Song = AppyMusic.Song
     func testLocalOnlyContactsNothing() async throws {
         Web.allow(false)
         defer { Web.allow(true) }
-        let server = Server(name: "a", url: "http://localhost:8123", user: "test")
-        for work: () async throws -> Void in [{ _ = try await YouTubeMusic.search("a") }, { _ = try await Subsonic.search(server, "a") }, { _ = try await PlaylistLink.read("https://www.deezer.com/en/album/302127") },
+        for work: () async throws -> Void in [{ _ = try await YouTubeMusic.search("a") }, { _ = try await PlaylistLink.read("https://www.deezer.com/en/album/302127") },
             { _ = try await YouTubeMusic.address(Song(id: "yt:x", title: "", artist: "", album: "", duration: 0), light: false) }] {
             do { try await work(); XCTFail("went online") } catch { XCTAssertTrue(error.localizedDescription.contains("Local Music Only"), error.localizedDescription) }
         }
@@ -234,17 +233,40 @@ private typealias Song = AppyMusic.Song
         XCTAssertGreaterThan(words?.lines.count ?? 0, 5)
     }
 
+    private func testServer(password: String) -> Server {
+        let server: Server = Server(name: "Test Server", url: "http://localhost:8123", user: "test")
+        let key: String = "server-" + server.id
+        Secrets.set(key, password)
+        return server
+    }
+
+    /// The server turns a wrong password away, and the listener reads the server's own words for it.
+    func testServerPassword() async throws {
+        let wrong: Server = testServer(password: "wrong")
+        var said: String = "nothing"
+        do { try await Subsonic.test(wrong) } catch { said = error.localizedDescription }
+        XCTAssertEqual(said, "Wrong username or password")
+        let right: Server = testServer(password: "sesame")
+        try await Subsonic.test(right)
+    }
+
+    /// Local Music Only holds back the listener's own server too.
+    func testLocalOnlyLeavesServersAlone() async throws {
+        let server: Server = testServer(password: "sesame")
+        Web.allow(false)
+        var said: String = "went online"
+        do { try await Subsonic.test(server) } catch { said = error.localizedDescription }
+        Web.allow(true)
+        XCTAssertTrue(said.contains("Local Music Only"), said)
+    }
+
     /// A list is kept whole, stays kept for the next start, plays from the phone, and can be let go again.
     @MainActor func testDownloadsStay() async throws {
         let store = Store(file: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".json"))
         store.settings.online = true
         store.settings.highQuality = false
         let fetcher = Fetcher(store: store)
-        let server = Server(name: "Test Server", url: "http://localhost:8123", user: "test")
-        Secrets.set("server-" + server.id, "wrong")
-        do { try await Subsonic.test(server); XCTFail("a wrong password was let in") } catch { XCTAssertEqual(error.localizedDescription, "Wrong username or password") }
-        Secrets.set("server-" + server.id, "sesame")
-        defer { Secrets.set("server-" + server.id, nil) }
+        let server: Server = testServer(password: "sesame")
         store.settings.servers = [server]
         let songs = try await Subsonic.search(server, "test band")
         XCTAssertEqual(songs.count, 2)
