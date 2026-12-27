@@ -130,7 +130,8 @@ private typealias Song = AppyMusic.Song
     func testLocalOnlyContactsNothing() async throws {
         Web.allow(false)
         defer { Web.allow(true) }
-        for work: () async throws -> Void in [{ _ = try await YouTubeMusic.search("a") }, { try await Subsonic.test(Server(name: "a", url: "http://localhost:8123", user: "test")) }, { _ = try await PlaylistLink.read("https://www.deezer.com/en/album/302127") },
+        let server = Server(name: "a", url: "http://localhost:8123", user: "test")
+        for work: () async throws -> Void in [{ _ = try await YouTubeMusic.search("a") }, { _ = try await Subsonic.search(server, "a") }, { _ = try await PlaylistLink.read("https://www.deezer.com/en/album/302127") },
             { _ = try await YouTubeMusic.address(Song(id: "yt:x", title: "", artist: "", album: "", duration: 0), light: false) }] {
             do { try await work(); XCTFail("went online") } catch { XCTAssertTrue(error.localizedDescription.contains("Local Music Only"), error.localizedDescription) }
         }
