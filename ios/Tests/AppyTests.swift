@@ -241,6 +241,75 @@ private typealias Song = AppyMusic.Song
     }
 
     /// Backing vocals sung over the line are lit on their own, whether the source marks them or only brackets them.
+    /// LRCLIB's word times, and Apple's kind of file as the other sources send it.
+    func testTimedWordsAreRead() {
+        let file = """
+        version: '1.0'
+        metadata:
+          title: Example
+        lines:
+        - text: I've been here, waiting
+          start_ms: 2000
+          end_ms: 4000
+          words:
+          - text: 'I''ve '
+            start_ms: 2010
+          - text: 'been '
+            start_ms: 2400
+          - text: 'here, '
+            start_ms: 2800
+            end_ms: 3100
+          - text: waiting
+            start_ms: 3200
+        - text: >-
+            A line so long that it was
+            folded over two rows
+          start_ms: 5000
+        plain: |
+          nothing from here on
+        """
+        let lines = Lyricsfile.parse(file)
+        XCTAssertEqual(lines.map(\.text), ["I've been here, waiting", "A line so long that it was folded over two rows"])
+        XCTAssertEqual(lines[0].words.map(\.text), ["I've ", "been ", "here, ", "waiting"])
+        XCTAssertEqual(lines[0].words.map(\.end), [2.4, 2.8, 3.1, 4])
+        XCTAssertTrue(lines[1].words.isEmpty)
+        XCTAssertTrue(Lyricsfile.parse("[00:01.00] an lrc file").isEmpty)
+
+        let apple = Ttml.parse(#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div><p begin="1:09.615" end="1:15.9"><span begin="1:09.615" end="1:13.119">Mujhko</span> <span begin="1:13.119" end="1:13.856">itna</span> <span ttm:role="x-bg"><span begin="1:14" end="1:15">(haan)</span></span><span ttm:role="x-translation">Tell me</span></p><p begin="80" end="82">Only a line</p></div></body></tt>"#)
+        XCTAssertEqual(apple.map(\.text), ["Mujhko itna", "Only a line"])
+        XCTAssertEqual(apple[0].words.map(\.start), [69.615, 73.119])
+        XCTAssertEqual(apple[0].behindText, "haan")
+        XCTAssertEqual(apple[1].start, 80)
+    }
+
+    /// Lyrics are kept, and come back as they were.
+    func testLyricsAreKept() async throws {
+        let song = Song(id: "x:kesariya-test", title: "Kesariya", artist: "Arijit Singh", album: "", duration: 268)
+        let found = await LyricsFinder().lyrics(song)
+        print("APPY Kesariya: \(found?.source ?? "none"), by word: \(found?.byWord ?? false)")
+        let lyrics = try XCTUnwrap(found, "no lyrics")
+        let kept = try XCTUnwrap(LyricsFinder.saved(song))
+        XCTAssertEqual(kept.0.lines, lyrics.lines)
+    }
+
+    @MainActor func testBackupComesBack() throws {
+        func place() -> URL { FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".json") }
+        let song = Song(id: "file:a.m4a", title: "A", artist: "B", album: "", duration: 60)
+        let old = Store(file: place()), file = place()
+        old.settings.accent = 3
+        old.data.playlists = [Playlist(name: "Mine", songs: [song])]
+        old.played(song); old.played(song)
+        try XCTUnwrap(old.backup()).write(to: file)
+        let new = Store(file: place())
+        XCTAssertTrue(new.restore(file))
+        XCTAssertEqual(new.settings.accent, 3)
+        XCTAssertEqual(new.data.playlists.first?.songs, [song])
+        XCTAssertEqual(ListeningPage.top(new.data, []).first?.plays, 2)
+        try Data("{}".utf8).write(to: file)
+        XCTAssertFalse(new.restore(file))
+        XCTAssertEqual(new.settings.accent, 3)
+    }
+
     func testBackingVocals() {
         func word(_ text: String, _ at: Int, _ long: Int, _ back: Bool? = nil) -> [String: Any] {
             var w: [String: Any] = ["text": text, "time": at, "duration": long]

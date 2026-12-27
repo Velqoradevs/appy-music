@@ -33,6 +33,8 @@ struct Customise: View {
                     row("Lossless Sources", "server.rack", .teal) { sourcesPage }
                     row("Streaming and Storage", "internaldrive", .gray) { storagePage }
                     row("Updates", "arrow.down.circle", .cyan) { updatesPage }
+                    row("Your Listening", "chart.bar", .mint) { ListeningPage() }
+                    row("Backup and Restore", "externaldrive", .brown) { BackupPage() }
                 }
                 Section {
                     Toggle("Local Music Only", isOn: Binding(get: { !store.settings.online }, set: { store.settings.online = !$0 }))
@@ -105,6 +107,7 @@ struct Customise: View {
                         Button { store.settings.accent = i } label: { Circle().fill(Settings.accents[i].1).frame(width: 26).overlay { if store.settings.accent == i { Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white) } } }.buttonStyle(.plain).accessibilityLabel(Settings.accents[i].0)
                     } }
                     Toggle("Full Cover in the Player", isOn: $store.settings.fullCover)
+                    Picker("Ambient Mode by Itself", selection: $store.settings.ambientAfter) { Text("Off").tag(0); ForEach([1, 2, 5, 10], id: \.self) { Text("After \($0) min").tag($0) } }
                     Picker("Behind the Player", selection: $store.settings.backdrop) { Text("Blurred Cover").tag(0); Text("Its Colour").tag(1); Text("Black").tag(2) }
                 }
         }.navigationTitle("Appearance").navigationBarTitleDisplayMode(.inline)

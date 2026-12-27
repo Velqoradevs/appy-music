@@ -1,3 +1,4 @@
+import { parseLyricsfile } from './lyricsfile';
 import { INSTRUMENTAL_NOTICE, line, lineAlignments, withInstrumentalGaps, wordsFromRuns, type LyricLine } from './model';
 import { decodeEntities, parseEnhancedLrc, parseLrc, parseProvider, parseTtml, plainLines, type Parsed } from './parse';
 import { findLyricsBrowseId, timedYoutubeLyrics } from './youtube';
@@ -382,16 +383,25 @@ export async function lrclib(q: LyricsQuery): Promise<Parsed | null> {
   const title = lrclibClean(q.title);
   const artist = lrclibClean(q.artist);
   const secs = Math.floor(q.durationMs / 1000);
-  const exact = json<{ syncedLyrics?: string }>(
-    await lyricsGet(urlWith('https://lrclib.net/api/get', { track_name: title, artist_name: artist, duration: secs })),
-  )?.syncedLyrics;
-  let synced = exact;
-  if (!synced) {
-    const hits = json<{ syncedLyrics?: string; duration?: number }[]>(await lyricsGet(urlWith('https://lrclib.net/api/search', { track_name: title, artist_name: artist })));
-    synced = (hits ?? [])
-      .filter((h) => h.syncedLyrics?.trim())
-      .sort((a, b) => Math.abs((a.duration ?? 0) - secs) - Math.abs((b.duration ?? 0) - secs))[0]?.syncedLyrics;
+  type Song = { syncedLyrics?: string | null; lyricsfile?: string | null; duration?: number };
+  const away = (song: Song) => (secs > 0 && song.duration ? Math.abs(song.duration - secs) : 0);
+  // Words with their own times, when someone has set most of them.
+  const byWord = (song: Song | null) => {
+    const lines = song?.lyricsfile ? parseLyricsfile(song.lyricsfile) : [];
+    return lines.filter((l) => l.words.length).length * 2 > lines.length ? fromLines(lines) : null;
+  };
+  const exact = json<Song>(await lyricsGet(urlWith('https://lrclib.net/api/get', { track_name: title, artist_name: artist, duration: secs })));
+  const whole = byWord(exact);
+  if (whole) return whole;
+  // A live cut, a remix or a sped-up version is another length, and its times fit nothing else.
+  const hits = (json<Song[]>(await lyricsGet(urlWith('https://lrclib.net/api/search', { track_name: title, artist_name: artist }))) ?? [])
+    .filter((song) => away(song) <= 5)
+    .sort((a, b) => away(a) - away(b));
+  for (const song of hits) {
+    const words = away(song) <= 2 ? byWord(song) : null;
+    if (words) return words;
   }
+  const synced = [exact, ...hits].find((song) => song?.syncedLyrics?.trim())?.syncedLyrics;
   return synced ? fromLines(parseLrc(synced), synced) : null;
 }
 

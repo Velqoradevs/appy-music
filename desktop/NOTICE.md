@@ -6,5 +6,8 @@ Appy Music is a modified version of **BitChord for PC** (https://github.com/Team
 Changed on 25 December 2026: the name, logo and app identity; its own downloads folder; no built-in Listen Together server; requests identify themselves as AppyMusic; updates come from Appy
 Music's own releases; and the Internet Archive's free FLAC is built in as an addon.
 
+Changed on 27 December 2026: liquid glass that bends what is behind it, an edge-to-edge cover in the full-screen player, Ambient Mode, mixing into
+the next song at once, and LRCLIB's word-by-word lyrics.
+
 Appy Music is not made or endorsed by the BitChord project. It stays under GPL-3.0: anyone given the app must also be
 offered this source.

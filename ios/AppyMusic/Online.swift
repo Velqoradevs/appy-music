@@ -424,6 +424,7 @@ enum YouTubeMusic {
         let from = try await fetch(song)
         if from.deletingLastPathComponent().lastPathComponent != "kept" { try FileManager.default.moveItem(at: from, to: Folders.kept.appending(path: from.lastPathComponent)) }
         await Covers.keep(song, store.settings.servers)
+        Task { await AppModel.shared.lyrics.prepare(song) }
         if !store.data.kept.contains(where: { $0.id == song.id }) { store.data.kept.insert(song, at: 0) }
         changes += 1
     }

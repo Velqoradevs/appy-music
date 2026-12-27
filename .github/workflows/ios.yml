@@ -121,7 +121,7 @@ jobs:
       matrix:
         # The screen tests need a Mac that can draw quickly. The engine is checked on both kinds of processor.
         mac: [macos-26]
-        suite: [AppyTests, AppyUITests/TourTests/testMix, AppyUITests/TourTests/testWeb, AppyUITests/TourTests/testSettings, AppyUITests/TourTests/testPlayerMoves, AppyUITests/TourTests/testSignIn, AppyUITests/TourTests/testLink]
+        suite: [AppyTests, AppyUITests/TourTests/testMix, AppyUITests/TourTests/testWeb, AppyUITests/TourTests/testSettings, AppyUITests/TourTests/testPlayerMoves, AppyUITests/TourTests/testSignIn, AppyUITests/TourTests/testLink, AppyUITests/TourTests/testScreens]
         include:
           - { mac: macos-26-intel, suite: AppyTests }
     env:
@@ -138,6 +138,7 @@ jobs:
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" &
           (python3 -m venv /tmp/py && /tmp/py/bin/pip -q install numpy && /tmp/py/bin/python tools/make_songs.py "$APPY_SEED" && mkdir -p "$APPY_SEED/other" && cp tools/fragmented.m4a "$APPY_SEED/other/")
+          case "${{ matrix.suite }}" in *testScreens) /tmp/py/bin/pip -q install mutagen && /tmp/py/bin/python tools/make_shots.py /tmp/appy-shots;; esac
           wait; xcrun simctl bootstatus "$UDID" -b > /dev/null
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
           xcrun simctl ui "$UDID" appearance dark

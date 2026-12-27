@@ -138,7 +138,7 @@ final class TourTests: XCTestCase {
         app.buttons["Settings"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 20))
         shot("13-settings")
-        for name in ["Playback and Automix", "Sound and Equaliser", "DAC and Output", "Appearance", "Performance", "Lossless Sources", "Streaming and Storage", "Updates", "App Icon"] {
+        for name in ["Playback and Automix", "Sound and Equaliser", "DAC and Output", "Appearance", "Performance", "Lossless Sources", "Streaming and Storage", "Updates", "Your Listening", "Backup and Restore", "App Icon"] {
             app.buttons[name].firstMatch.tap()
             XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 20), "\(name) did not open")
             shot("14-" + name.replacingOccurrences(of: " ", with: "-"))
@@ -187,5 +187,40 @@ final class TourTests: XCTestCase {
         sleep(1)
         shot("46-cover-again")
         XCTAssertTrue(app.staticTexts["elapsed"].exists, "the player went away")
+    }
+
+    /// The pictures for the website and the project page.
+    func testScreens() throws {
+        app.launchEnvironment["APPY_SEED"] = "/tmp/appy-shots"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Blinding Lights"].firstMatch.waitForExistence(timeout: 90))
+        sleep(6)
+        shot("60-home")
+        app.staticTexts["Blinding Lights"].firstMatch.tap()
+        openPlayer()
+        sleep(8)
+        shot("61-player")
+        app.buttons["More"].firstMatch.tap()
+        sleep(1)
+        shot("62-menu")
+        app.buttons["Ambient Mode"].firstMatch.tap()
+        sleep(4)
+        shot("63-ambient")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        sleep(2)
+        app.buttons["close"].firstMatch.tap()
+        sleep(2)
+        app.staticTexts["Amazing Grace"].firstMatch.tap()
+        openPlayer()
+        app.buttons["Lyrics"].firstMatch.tap()
+        sleep(10)
+        app.otherElements["scrubber"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
+        sleep(5)
+        shot("64-lyrics")
+        app.buttons["close"].firstMatch.tap()
+        sleep(2)
+        app.tabBars.buttons["Library"].tap()
+        sleep(2)
+        shot("65-library")
     }
 }

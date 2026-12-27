@@ -1,3 +1,4 @@
+import { liquidButton } from '@/lib/liquidGlass';
 import { ChevronLeft } from 'lucide-react';
 import { useNavigate } from 'react-router';
 
@@ -34,6 +35,7 @@ export function BackButton({
   const navigate = useNavigate();
   return (
     <button
+      ref={variant === 'overlay' ? liquidButton : undefined}
       type="button"
       className={`${base} ${variants[variant]} ${className}`}
       aria-label={label}

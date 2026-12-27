@@ -26,6 +26,7 @@ import { AutomixOverviewDialog } from './AutomixOverviewDialog';
 import { SongInfoDialog } from './SongInfoDialog';
 import { SoftwareUpdateHost } from './UpdateDialog';
 import { Toaster } from '@/components/Toaster';
+import { useNextLyrics } from '@/lyrics/useLyrics';
 import { AmbientHost } from './AmbientMode';
 import { FullScreenPlayer } from './fullScreenLoader';
 import { useRouteMemoryAndScroll } from './navigationMemory';
@@ -49,6 +50,7 @@ function FullScreenHost() {
 export function AppShell() {
   const navigate = useNavigate();
   useKeyboardShortcuts();
+  useNextLyrics();
   // Effects: the setting, and Auto's look at how the frames are doing.
   useEffect(() => startEasing(), []);
   // Local Music Only: anything that needs the internet leads to the downloads instead.

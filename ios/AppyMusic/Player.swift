@@ -240,7 +240,19 @@ import SwiftUI
     // MARK: Looking ahead
 
     /// Fetches the next two songs and measures them, so a plan is ready long before it is needed.
+    @ObservationIgnored private var words: Task<Void, Never>?
+    /// The lyrics of this song and the next, once a song has been let play for a moment: skipping through a list asks for none.
+    private func wordsAhead() {
+        words?.cancel()
+        guard offline == nil, store.settings.online else { return }
+        words = Task {
+            try? await Task.sleep(for: .seconds(3))
+            for at in [index, index + 1] where !Task.isCancelled && queue.indices.contains(at) { await AppModel.shared.lyrics.prepare(queue[at].song) }
+        }
+    }
+
     private func lookAhead() {
+        wordsAhead()
         ahead?.cancel()
         let coming = (index + 1...index + 2).compactMap { queue.indices.contains($0) ? queue[$0].song : nil }
         measureAhead()

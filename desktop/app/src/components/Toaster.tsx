@@ -1,3 +1,4 @@
+import { liquid } from '@/lib/liquidGlass';
 import { createPortal } from 'react-dom';
 import { useToast } from '@/state/toast';
 
@@ -10,9 +11,10 @@ export function Toaster() {
     <div className="pointer-events-none fixed inset-x-0 bottom-[96px] z-(--z-modal) flex justify-center px-4">
       <div
         key={current.id}
+        ref={liquid}
         role="status"
         aria-live="polite"
-        className="pointer-events-auto flex max-w-[min(480px,100%)] animate-zoom items-center gap-3 rounded-pill bg-[rgba(30,30,34,0.92)] py-2.5 ps-5 pe-5 type-callout-medium text-white shadow-glass ring-1 ring-white/10 has-[button]:py-1.5 has-[button]:pe-1.5 [backdrop-filter:blur(20px)_saturate(180%)]"
+        className="pointer-events-auto flex max-w-[min(480px,100%)] animate-zoom items-center gap-3 rounded-pill bg-[rgba(30,30,34,0.58)] py-2.5 ps-5 pe-5 type-callout-medium text-white shadow-glass ring-1 ring-white/10 has-[button]:py-1.5 has-[button]:pe-1.5 [backdrop-filter:blur(20px)_saturate(180%)]"
       >
         <span className="min-w-0 truncate">{current.message}</span>
         {current.action ? (

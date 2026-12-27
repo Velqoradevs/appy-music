@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { create } from 'zustand';
+import { useEasing } from '@/state/easing';
 import { usePlayer } from '@/state/player';
 import { queryClient } from '@/lib/queryClient';
 import { onGranted } from './http';
@@ -53,7 +55,7 @@ export function useLyrics() {
     staleTime: Infinity,
     gcTime: 30 * 60_000,
     retry: false,
-    queryFn: () => {
+    queryFn: ({ queryKey }) => {
       const player = usePlayer.getState();
       const entry = player.queue[player.index];
       const durationSec = entry?.track.durationSec || player.nowPlaying?.durationSec || 0;
@@ -65,8 +67,30 @@ export function useLyrics() {
           durationMs: Math.round(durationSec * 1000),
           album: entry?.track.album?.name ?? null,
         },
-        { ...(only && { only }), onSource: (source, state) => reportState(videoId!, source, state) },
+        {
+          ...(only && { only }),
+          onSource: (source, state) => reportState(videoId!, source, state),
+          // On the screen at once; a version timed word by word takes its place when it comes.
+          onEarly: (first) => queryClient.setQueryData(queryKey, (now: LyricsResult | null | undefined) => now ?? first),
+        },
       );
     },
   });
+}
+
+/** Looks up the next song's lyrics once this one has been let play for a moment, so they are there when it starts. */
+export function useNextLyrics(): void {
+  const videoId = usePlayer((s) => s.nowPlaying?.videoId ?? null);
+  const localOnly = useEasing((s) => s.localOnly);
+  useEffect(() => {
+    if (!videoId || localOnly) return;
+    const timer = setTimeout(() => {
+      const { queue, index } = usePlayer.getState();
+      const track = queue[index + 1]?.track;
+      if (!track?.videoId || !track.title) return;
+      // The answer is kept by the lookup itself, under the same name the page will ask for.
+      void lookupLyrics({ videoId: track.videoId, title: track.title, artist: track.artists.map((a) => a.name).join(', '), durationMs: Math.round((track.durationSec ?? 0) * 1000), album: track.album?.name ?? null }).catch(() => null);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [videoId, localOnly]);
 }

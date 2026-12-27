@@ -10,6 +10,9 @@ Appy Music is free software under the GNU General Public License v3.0. See [LICE
 |---|---|---|
 | Automix engine and lyrics providers | [BitChord](https://github.com/TeamBitChord/BitChord), Kushagra Singh | GPL-3.0 |
 | Parts of the Automix engine | Orchard, SFG545 | AGPL-3.0 |
+| Sending sound to a USB DAC unchanged | [BitChord](https://github.com/TeamBitChord/BitChord), GPL-3.0, with parts by Mornye, LGPL-3.0 | GPL-3.0, LGPL-3.0 |
+| Low-latency audio | [Oboe](https://github.com/google/oboe), Google | Apache-2.0 |
+| Talking to USB devices | [libusb](https://github.com/libusb/libusb) | LGPL-2.1 |
 | Liquid glass | [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), Kyant, and am-glass, dmitthedazed | Apache-2.0 |
 | Glass measurements | Dimitry Kozlov | MIT |
 | Oil lens effect | after Travis Fischer | MIT |
@@ -17,7 +20,7 @@ Appy Music is free software under the GNU General Public License v3.0. See [LICE
 | Beat and vocal models | Beat This! and open-unmix | MIT |
 | Typeface | Inter | OFL-1.1 |
 
-**ios/** is its own app. Its Automix engine is compiled from the files in **android/**, under the same licences, and it adds:
+**ios/** is its own app. Its Automix engine is the one in **android/**, kept in `ios/shared`, under the same licences, and it adds:
 
 | Part | From | Licence |
 |---|---|---|

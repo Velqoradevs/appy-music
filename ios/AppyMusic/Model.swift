@@ -56,6 +56,8 @@ struct Settings: Codable, Equatable {
     var movingBackdrop = true
     /// The cover edge to edge at the top of the player, melting into its own blur.
     var fullCover = true
+    /// Minutes the open player is left alone, with music on, before Ambient Mode starts by itself. 0 is never.
+    var ambientAfter = 0
     var wordLyrics = true
     var lyricBlur = true
     var glass = true
@@ -128,6 +130,19 @@ struct Saved: Codable {
 
     func save() { if let bytes = try? JSONEncoder().encode(data) { try? bytes.write(to: file, options: .atomic) } }
 
+    /// Everything the listener chose and made, for another phone or a fresh start. Sign-ins and server passwords stay in this phone's keychain.
+    func backup() -> Data? { try? JSONEncoder().encode(data) }
+    /// Puts a backup back. What is playing now is left alone. False when the file is something else.
+    func restore(_ file: URL) -> Bool {
+        let open = file.startAccessingSecurityScopedResource()
+        defer { if open { file.stopAccessingSecurityScopedResource() } }
+        guard let bytes = try? Data(contentsOf: file), let top = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any], top["settings"] is [String: Any], top["playlists"] != nil else { return false }
+        var back = Store.read(file)
+        (back.queue, back.index, back.place, back.kept, back.coming) = (data.queue, data.index, data.place, data.kept, data.coming)
+        data = back
+        return true
+    }
+
     func isLiked(_ song: Song) -> Bool { data.liked.contains { $0.id == song.id } }
     func toggleLike(_ song: Song) {
         if isLiked(song) { data.liked.removeAll { $0.id == song.id } } else { data.liked.insert(song, at: 0) }
@@ -152,6 +167,7 @@ enum Folders {
     static let covers = made(support.appending(path: "covers"))
     static let kept = made(support.appending(path: "kept"))
     static let keptCovers = made(support.appending(path: "kept-covers"))
+    static let lyrics = made(support.appending(path: "lyrics"))
     static let measured = made(support.appending(path: "measured"))
     static let streamed = made(URL.cachesDirectory.appending(path: "songs"))
 }

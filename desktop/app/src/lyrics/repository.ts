@@ -121,6 +121,8 @@ export function sharedResult(source: LyricsSourceId, label: string, lines: Lyric
 }
 
 export interface LookupOptions {
+  /** Given lines as soon as any source has timed ones, while a version timed word by word is still being looked for. */
+  onEarly?: (result: LyricsResult) => void;
   /** Ask this one provider only: the panel's provider picker. */
   only?: LyricsSourceId;
   /** Skip saved local sidecar lyrics (used when downloading fresh lyrics). */
@@ -140,7 +142,7 @@ async function lookupSavedLocalLyrics(videoId: string, savedPath: string | null)
 
 export async function lookupLyrics(
   track: LyricsTrack,
-  { only, ignoreLocal, onSource }: LookupOptions = {},
+  { only, ignoreLocal, onSource, onEarly }: LookupOptions = {},
 ): Promise<LyricsResult | null> {
   const savedPath = !only && !ignoreLocal ? (useDownloads.getState().downloaded[track.videoId] ?? null) : null;
   const sequence = only ? [only] : enabledSources();
@@ -225,6 +227,7 @@ export async function lookupLyrics(
     }
   };
 
+  let shown = false;
   const run = (source: LyricsSourceId) => {
     onSource?.(source, 'pending');
     return fetchFrom(source)
@@ -233,6 +236,10 @@ export async function lookupLyrics(
         // An instrumental's notice is no lyrics, from whichever source relays it (QQ through Portato, KuGou).
         const result = parsed?.lines.some((l) => l.text.trim()) && !isInstrumentalNotice(parsed.lines) ? toResult(source, parsed) : null;
         onSource?.(source, result ? 'found' : 'missing');
+        if (result?.synced && !shown) {
+          shown = true;
+          onEarly?.(result);
+        }
         return result;
       });
   };
@@ -257,6 +264,7 @@ export async function lookupLyrics(
     if (found.synced) lineSynced ??= found;
     else plain ??= found;
   }
+  shown = true;
   winner ??= lineSynced ?? plain;
   cache.set(key, { at: Date.now(), result: winner });
   return winner;

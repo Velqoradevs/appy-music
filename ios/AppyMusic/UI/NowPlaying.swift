@@ -16,6 +16,7 @@ struct NowPlaying: View {
     /// Where the mini player's cover is, read once as each movement starts. Watching it instead made the page measure itself without end.
     @State private var home = Dock.shared.cover
     @State private var ambient = false
+    @State private var touches = 0
     enum Page { case cover, lyrics, queue }
     /// The big cover becomes the small one over the lyrics, and grows back out of it.
     @Namespace private var covers
@@ -52,6 +53,15 @@ struct NowPlaying: View {
         .onAppear { withAnimation(Dock.spring) { place = 0 } }
         .onChange(of: player.song == nil) { _, none in if none { close() } }
         .fullScreenCover(isPresented: $ambient) { AmbientPage() }
+        .simultaneousGesture(TapGesture().onEnded { touches += 1 })
+        // Left alone with music on, the player turns into Ambient Mode. The phone's own lock would come first, so it is held off.
+        .task(id: "\(player.playing) \(ambient) \(touches) \(page) \(store.settings.ambientAfter)") {
+            guard store.settings.ambientAfter > 0, player.playing, !ambient else { return }
+            UIApplication.shared.isIdleTimerDisabled = true
+            defer { if !ambient { UIApplication.shared.isIdleTimerDisabled = false } }
+            try? await Task.sleep(for: .seconds(store.settings.ambientAfter * 60))
+            if !Task.isCancelled { ambient = true }
+        }
     }
 
     /// Carries on at the finger's own speed until the page is off the screen, and only then lets it go.
@@ -392,7 +402,7 @@ struct LyricsPage: View {
             lyrics = nil
             now = -1
             looking = true
-            if let song = player.song { lyrics = await AppModel.shared.lyrics.lyrics(song) }
+            if let song = player.song, let found = await AppModel.shared.lyrics.lyrics(song, early: { first in await MainActor.run { if player.song?.id == song.id { lyrics = first; looking = false } } }), player.song?.id == song.id { lyrics = found }
             looking = false
         }
     }
