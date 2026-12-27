@@ -8,8 +8,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.1.0"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "1.2.0"
+    CURRENT_PROJECT_VERSION: "3"
     TARGETED_DEVICE_FAMILY: "1"
     CLANG_CXX_LANGUAGE_STANDARD: c++17
 targets:
@@ -18,11 +18,11 @@ targets:
     platform: iOS
     sources:
       - path: AppyMusic
-      - path: ../android/app/src/main/cpp/analyzer
+      - path: shared/cpp/analyzer
         group: Analyzer
         # As on Android: no fast math, because the analyser is tuned against exact IEEE behaviour.
         compilerFlags: "-O3"
-      - path: ../android/app/src/main/assets
+      - path: shared/assets
         group: Models
         buildPhase: resources
     dependencies:
@@ -36,7 +36,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.appy.music
         PRODUCT_NAME: AppyMusic
         SWIFT_OBJC_BRIDGING_HEADER: AppyMusic/Native/AppyMusic-Bridging-Header.h
-        HEADER_SEARCH_PATHS: ["$(SRCROOT)/Vendor/Headers", "$(SRCROOT)/../android/app/src/main/cpp"]
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/Vendor/Headers", "$(SRCROOT)/shared/cpp"]
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "IconOilCalm IconClassic IconRed IconMidnight IconGold IconPrism IconOcean IconLime IconGlass IconSmoke IconMono"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
@@ -50,6 +50,8 @@ targets:
         UILaunchScreen: { UIColorName: "" }
         UIBackgroundModes: [audio]
         UIFileSharingEnabled: true
+        # Lets animations run at 120 Hz on iPhones whose screen can.
+        CADisableMinimumFrameDurationOnPhone: true
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

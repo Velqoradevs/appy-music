@@ -11,9 +11,12 @@ struct Root: View {
     var body: some View {
         @Bindable var player = player
         bar
-            .fullScreenCover(isPresented: $open) { NowPlaying().presentationBackground(.clear) }
+            // The page moves itself, both ways; the system only lends it the screen.
+            .fullScreenCover(isPresented: $open) { NowPlaying { show(false) }.presentationBackground(.clear) }
             .alert("That did not work", isPresented: Binding(get: { player.trouble != nil }, set: { if !$0 { player.trouble = nil } })) { Button("OK") {} } message: { Text(player.trouble ?? "") }
     }
+
+    private func show(_ on: Bool) { var now = Transaction(); now.disablesAnimations = true; withTransaction(now) { open = on } }
 
     private var tabs: some View {
         TabView(selection: $tab) {
@@ -25,10 +28,10 @@ struct Root: View {
 
     @ViewBuilder private var bar: some View {
         if #available(iOS 26, *) {
-            if player.song != nil { tabs.tabBarMinimizeBehavior(.onScrollDown).tabViewBottomAccessory { MiniPlayer { open = true } } } else { tabs }
+            if player.song != nil { tabs.tabBarMinimizeBehavior(.onScrollDown).tabViewBottomAccessory { MiniPlayer { show(true) } } } else { tabs }
         } else {
             tabs.safeAreaInset(edge: .bottom) {
-                if player.song != nil { MiniPlayer { open = true }.padding(.vertical, 6).background(.regularMaterial, in: .rect(cornerRadius: 16)).padding(.horizontal, 10).padding(.bottom, 52) }
+                if player.song != nil { MiniPlayer { show(true) }.padding(.vertical, 6).background(.regularMaterial, in: .rect(cornerRadius: 16)).padding(.horizontal, 10).padding(.bottom, 52) }
             }
         }
     }
@@ -104,10 +107,10 @@ struct Home: View {
                 }.padding(.vertical, 12)
             }
             .navigationTitle("Home")
-            .task(id: "\(account.signedIn) \(online)") { feed = account.signedIn && online ? (try? await YouTubeMusic.home()) ?? [] : [] }
+            .task(id: "\(account.signedIn) \(online)") { feed = online ? (try? await YouTubeMusic.home()) ?? [] : [] }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Add Music", systemImage: "plus") { adding = true } }
-                ToolbarItem(placement: .topBarTrailing) { Button("Customise", systemImage: "slider.horizontal.3") { customising = true } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { customising = true } }
             }
             .modifier(Importing(on: $adding))
             .sheet(isPresented: $customising) { Customise() }

@@ -65,11 +65,15 @@ struct Settings: Codable, Equatable {
     var online = true
     var updates = true
     var cacheMB = 800
+    /// Asks the output for each song's own sample rate, so a DAC is given the sound as it was recorded.
+    var matchRate = true
 
     static let accents: [(String, Color)] = [
         ("Rose", Color(red: 1, green: 0.22, blue: 0.4)), ("Orange", .orange), ("Gold", Color(red: 0.9, green: 0.68, blue: 0.2)),
         ("Green", .green), ("Sky", .cyan), ("Blue", .blue), ("Violet", Color(red: 0.55, green: 0.36, blue: 1)),
     ]
+    /// Everything the ear can tell apart, for knowing when the sound has to be set again.
+    var sound: [Double] { [speed, pitch, balance, mono ? 1 : 0, karaoke, equalizer ? 1 : 0, normalize ? 1 : 0, automix ? 1 : 0, crossfade, Double(phraseBars)] + bands }
     var tint: Color { Settings.accents[min(max(accent, 0), Settings.accents.count - 1)].1 }
 }
 

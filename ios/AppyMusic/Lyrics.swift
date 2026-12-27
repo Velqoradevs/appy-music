@@ -6,6 +6,11 @@ struct LyricLine: Identifiable, Hashable {
     let start: Double
     let text: String
     var words: [LyricWord] = []
+    /// What is sung behind the line, often while the line itself still goes on.
+    var behind: [LyricWord] = []
+    var behindText: String { behind.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The last sound of the line, its backing included. Zero when only the start is known.
+    var end: Double { max(words.last?.end ?? 0, behind.last?.end ?? 0) }
 }
 struct Lyrics { let lines: [LyricLine]; let timed: Bool; let source: String }
 
@@ -43,16 +48,33 @@ actor LyricsFinder {
 
     static func parse(_ json: JSON) -> [LyricLine] {
         func ms(_ v: Any?) -> Double? { (v as? NSNumber).map { $0.doubleValue / 1000 } }
-        return (json["lyrics"] as? [JSON] ?? []).compactMap { line -> (Double, String, [LyricWord])? in
+        return (json["lyrics"] as? [JSON] ?? []).compactMap { line -> LyricLine? in
             guard let start = ms(line["time"]) else { return nil }
-            let words = (line["syllabus"] as? [JSON] ?? []).compactMap { s -> LyricWord? in
+            var marked = false
+            let all = (line["syllabus"] as? [JSON] ?? []).compactMap { s -> (LyricWord, Bool)? in
                 guard let text = s["text"] as? String, let at = ms(s["time"]) else { return nil }
-                return LyricWord(start: at, end: at + (ms(s["duration"]) ?? 0.2), text: text)
+                let back = (s["isBackground"] as? NSNumber)?.boolValue ?? false
+                if back { marked = true }
+                return (LyricWord(start: at, end: at + (ms(s["duration"]) ?? 0.2), text: text), back)
             }
-            let text = words.isEmpty ? line["text"] as? String ?? "" : words.map(\.text).joined()
-            let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return clean.isEmpty ? nil : (start, clean, words)
-        }.sorted { $0.0 < $1.0 }.enumerated().map { LyricLine(id: $0, start: $1.0, text: $1.1, words: $1.2) }
+            let (words, behind) = marked ? (all.filter { !$0.1 }.map(\.0), all.filter(\.1).map(\.0)) : split(all.map(\.0))
+            // A line that is all backing is a line like any other.
+            let (main, back) = words.isEmpty ? (behind, []) : (words, bare(behind))
+            let clean = (main.isEmpty ? line["text"] as? String ?? "" : main.map(\.text).joined()).trimmingCharacters(in: .whitespacesAndNewlines)
+            return clean.isEmpty ? nil : LyricLine(id: 0, start: min(start, main.first?.start ?? start), text: clean, words: main, behind: back)
+        }.sorted { $0.start < $1.start }.enumerated().map { LyricLine(id: $0, start: $1.start, text: $1.text, words: $1.words, behind: $1.behind) }
+    }
+
+    /// Words in brackets that start before the words ahead of them have ended are sung behind the line, not after it.
+    static func split(_ words: [LyricWord]) -> ([LyricWord], [LyricWord]) {
+        guard let from = words.firstIndex(where: { $0.text.contains("(") }), let to = words[from...].firstIndex(where: { $0.text.contains(")") }), from > 0 || to < words.count - 1 else { return (words, []) }
+        let main = Array(words[..<from] + words[(to + 1)...]), behind = Array(words[from...to])
+        let overlaps = behind.contains { b in main.contains { $0.start < b.end - 0.05 && b.start < $0.end - 0.05 } }
+        return overlaps ? (main, behind) : (words, [])
+    }
+
+    private static func bare(_ words: [LyricWord]) -> [LyricWord] {
+        words.map { LyricWord(start: $0.start, end: $0.end, text: $0.text.replacingOccurrences(of: "(", with: "").replacingOccurrences(of: ")", with: "")) }
     }
 
     private func lrclib(_ title: String, _ artist: String, _ duration: Double) async -> Lyrics? {

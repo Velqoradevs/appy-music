@@ -215,4 +215,23 @@ private typealias Song = AppyMusic.Song
             throw XCTSkip("YouTube refused this machine: \(error.localizedDescription)")
         }
     }
+
+    /// Backing vocals sung over the line are lit on their own, whether the source marks them or only brackets them.
+    func testBackingVocals() {
+        func word(_ text: String, _ at: Int, _ long: Int, _ back: Bool? = nil) -> [String: Any] {
+            var w: [String: Any] = ["text": text, "time": at, "duration": long]
+            if let back { w["isBackground"] = back }
+            return w
+        }
+        let bracketed: [String: Any] = ["lyrics": [["time": 1000, "text": "", "syllabus": [word("Look ", 1000, 500), word("at ", 1500, 500), word("ya ", 2000, 900), word("(Ladies ", 1200, 600), word("and)", 1800, 400)]]]]
+        let marked: [String: Any] = ["lyrics": [["time": 1000, "text": "", "syllabus": [word("Look ", 1000, 500), word("(Hey)", 1400, 300, true)]]]]
+        let after: [String: Any] = ["lyrics": [["time": 1000, "text": "", "syllabus": [word("Stay ", 1000, 500), word("(with ", 1500, 300), word("me)", 1800, 300)]]]]
+        let one = LyricsFinder.parse(bracketed)[0], two = LyricsFinder.parse(marked)[0], three = LyricsFinder.parse(after)[0]
+        XCTAssertEqual(one.text, "Look at ya")
+        XCTAssertEqual(one.behindText, "Ladies and")
+        XCTAssertEqual(two.text, "Look")
+        XCTAssertEqual(two.behindText, "Hey")
+        XCTAssertEqual(three.text, "Stay (with me)")
+        XCTAssertTrue(three.behind.isEmpty)
+    }
 }

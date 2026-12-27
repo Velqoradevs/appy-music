@@ -9,7 +9,7 @@ on:
         default: ''
   push:
     branches: [main, iphone]
-    paths: ['ios/**', '.github/workflows/ios.yml', 'android/app/src/main/cpp/analyzer/**', 'android/app/src/main/java/com/music/bitchord/playback/smart/**', 'android/app/src/main/java/com/halo/music/automix/**', 'android/app/src/main/java/com/music/bitchord/data/sources/**']
+    paths: ['ios/**', '.github/workflows/ios.yml']
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -37,7 +37,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ios/Vendor
-          key: vendor-${{ hashFiles('ios/fetch.sh', 'ios/engine/**', 'android/app/src/main/java/com/music/bitchord/playback/smart/**', 'android/app/src/main/java/com/halo/music/automix/**', 'android/app/src/main/java/com/music/bitchord/data/sources/**') }}
+          key: vendor-${{ hashFiles('ios/fetch.sh', 'ios/engine/**', 'ios/shared/kotlin/**') }}
       - if: steps.kept.outputs.cache-hit != 'true'
         uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
@@ -121,7 +121,7 @@ jobs:
       matrix:
         # The screen tests need a Mac that can draw quickly. The engine is checked on both kinds of processor.
         mac: [macos-26]
-        suite: [AppyTests, AppyUITests/TourTests/testMix, AppyUITests/TourTests/testWeb, AppyUITests/TourTests/testCustomise, AppyUITests/TourTests/testSignIn, AppyUITests/TourTests/testLink]
+        suite: [AppyTests, AppyUITests/TourTests/testMix, AppyUITests/TourTests/testWeb, AppyUITests/TourTests/testSettings, AppyUITests/TourTests/testPlayerMoves, AppyUITests/TourTests/testSignIn, AppyUITests/TourTests/testLink]
         include:
           - { mac: macos-26-intel, suite: AppyTests }
     env:

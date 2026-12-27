@@ -16,14 +16,50 @@ struct Customise: View {
     var body: some View {
         @Bindable var store = store
         NavigationStack {
+            // A short list of places. Each page is only made when it is opened, so the settings come up at once.
             Form {
+                Section {
+                    row("Account", "person.crop.circle", .pink) { accountPage }
+                    row("Playback and Automix", "play.circle", .orange) { playbackPage }
+                    row("Sound and Equaliser", "slider.vertical.3", .purple) { soundPage }
+                    row("DAC and Output", "hifispeaker", .indigo) { dacPage }
+                }
+                Section {
+                    row("Appearance", "paintpalette", .blue) { lookPage }
+                    row("Performance", "gauge.with.dots.needle.67percent", .green) { performancePage }
+                    row("App Icon", "app.gift", .red) { iconPage }
+                }
+                Section {
+                    row("Lossless Sources", "server.rack", .teal) { sourcesPage }
+                    row("Streaming and Storage", "internaldrive", .gray) { storagePage }
+                    row("Updates", "arrow.down.circle", .cyan) { updatesPage }
+                }
                 Section {
                     Toggle("Local Music Only", isOn: Binding(get: { !store.settings.online }, set: { store.settings.online = !$0 }))
                 } footer: { Text("Plays just the songs on this iPhone, and the app contacts nothing.") }
+                Section { Link("Website and Source Code", destination: URL(string: "https://github.com/Velqoradevs/appy-music")!); LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") }
+            }
+            .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() }.fontWeight(.semibold) }
+            .onChange(of: store.settings.sound) { _, _ in player.applySound() }
+            .task { cached = Fetcher.cachedBytes }
+            .sheet(isPresented: $signing) { SignIn() }
+        }
+    }
+
+    private var accountPage: some View {
+        @Bindable var store = store
+        return Form {
                 if store.settings.online { Section {
                     if account.signedIn { LabeledContent("YouTube Music", value: "Signed in"); Button("Sign Out", role: .destructive) { account.signOut() } }
                     else { Button("Sign In with Google", systemImage: "person.crop.circle") { signing = true } }
                 } header: { Text("YouTube Music") } footer: { Text("For your playlists and home feed, and for songs YouTube will not play signed out. YouTube is reached unofficially and could limit an account that signs in here, so a spare one is safer.") } }
+        }.navigationTitle("Account").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var playbackPage: some View {
+        @Bindable var store = store
+        return Form {
                 Section("Automix") {
                     Toggle(isOn: $store.settings.automix) { VStack(alignment: .leading) { Text("Automix"); Text("Lines up the beat and blends one song into the next").font(.footnote).foregroundStyle(.secondary) } }
                     if store.settings.automix { Picker("Length of a Mix", selection: $store.settings.phraseBars) { Text("Automatic").tag(0); Text("8 bars").tag(8); Text("16 bars").tag(16) } }
@@ -32,6 +68,12 @@ struct Customise: View {
                     Toggle("Autoplay Similar Songs", isOn: $store.settings.autoplay)
                     LabeledContent("Songs Measured", value: "\(analyzer.measuredCount)")
                 }
+        }.navigationTitle("Playback and Automix").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var soundPage: some View {
+        @Bindable var store = store
+        return Form {
                 Section("Sound") {
                     slider("Speed", $store.settings.speed, 0.5...2, String(format: "%.2f×", store.settings.speed), rest: 1)
                     slider("Pitch", $store.settings.pitch, -6...6, String(format: "%+.1f", store.settings.pitch), rest: 0)
@@ -41,6 +83,22 @@ struct Customise: View {
                     Toggle("Equaliser", isOn: $store.settings.equalizer)
                     if store.settings.equalizer { ForEach(0..<5, id: \.self) { i in slider(["60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz"][i], $store.settings.bands[i], -12...12, String(format: "%+.0f dB", store.settings.bands[i]), rest: 0) } }
                 }
+        }.navigationTitle("Sound and Equaliser").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var dacPage: some View {
+        @Bindable var store = store
+        return Form {
+                Section {
+                    Toggle("Match Sample Rate", isOn: $store.settings.matchRate)
+                    LabeledContent("Playing Through", value: player.output)
+                } header: { Text("DAC and Output") } footer: { Text("With a USB DAC connected, the iPhone is asked to run it at each song's own rate, so lossless music is not converted on the way.") }
+        }.navigationTitle("DAC and Output").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var lookPage: some View {
+        @Bindable var store = store
+        return Form {
                 Section("Look") {
                     Picker("Theme", selection: $store.settings.theme) { Text("Automatic").tag(0); Text("Light").tag(1); Text("Dark").tag(2) }
                     HStack { Text("Colour"); Spacer(); ForEach(Settings.accents.indices, id: \.self) { i in
@@ -48,6 +106,12 @@ struct Customise: View {
                     } }
                     Picker("Behind the Player", selection: $store.settings.backdrop) { Text("Blurred Cover").tag(0); Text("Its Colour").tag(1); Text("Black").tag(2) }
                 }
+        }.navigationTitle("Appearance").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var performancePage: some View {
+        @Bindable var store = store
+        return Form {
                 Section {
                     Toggle("Liquid Glass Buttons", isOn: $store.settings.glass)
                     Toggle("Moving Background", isOn: $store.settings.movingBackdrop)
@@ -55,6 +119,12 @@ struct Customise: View {
                     Toggle("Blurred Lyrics", isOn: $store.settings.lyricBlur)
                     Toggle("Cover Shrinks When Paused", isOn: $store.settings.coverPulse)
                 } header: { Text("Heavy Effects") } footer: { Text("Switch off what an older iPhone or its battery does not like.") }
+        }.navigationTitle("Performance").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var iconPage: some View {
+        @Bindable var store = store
+        return Form {
                 Section("App Icon") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 14) {
                         ForEach(Customise.icons, id: \.0) { icon in
@@ -68,30 +138,47 @@ struct Customise: View {
                         }
                     }.padding(.vertical, 6)
                 }
+        }.navigationTitle("App Icon").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var sourcesPage: some View {
+        @Bindable var store = store
+        return Form {
                 Section {
                     Toggle("Internet Archive", isOn: $store.settings.archive)
                     ForEach(store.settings.servers) { server in LabeledContent(server.name, value: URL(string: server.url)?.host() ?? "") }
                         .onDelete { gone in gone.forEach { Secrets.set("server-" + store.settings.servers[$0].id, nil) }; store.settings.servers.remove(atOffsets: gone) }
                     NavigationLink("Add Navidrome or Subsonic") { AddServer() }
                 } header: { Text("Lossless Sources") } footer: { Text("Free concert recordings in FLAC, and your own music server.") }
+        }.navigationTitle("Lossless Sources").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var storagePage: some View {
+        @Bindable var store = store
+        return Form {
                 Section("Streaming") {
                     Toggle("High Quality", isOn: $store.settings.highQuality)
                     Picker("Keep up to", selection: $store.settings.cacheMB) { ForEach([300, 800, 2000, 5000], id: \.self) { Text($0 < 1000 ? "\($0) MB" : "\($0 / 1000) GB").tag($0) } }
                     Button("Clear \(cached.formatted(.byteCount(style: .file)))") { player.fetcherClear(); cached = Fetcher.cachedBytes }
                 }
+        }.navigationTitle("Streaming and Storage").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var updatesPage: some View {
+        @Bindable var store = store
+        return Form {
                 Section {
                     Toggle("Tell Me About Updates", isOn: $store.settings.updates)
                     if let found = updates.found { Link("Version \(found.version) is out", destination: found.page) }
                     else { Button("Check for Updates") { Task { await updates.check() } } }
                     if let said = updates.said { Text(said).foregroundStyle(.secondary) }
                 } footer: { Text("Asks Appy Music's page on GitHub twice a day at most. Not while Local Music Only is on.") }.disabled(!store.settings.online)
-                Section { Link("Website and Source Code", destination: URL(string: "https://github.com/Velqoradevs/appy-music")!); LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") }
-            }
-            .navigationTitle("Customise").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() }.fontWeight(.semibold) }
-            .onChange(of: store.settings) { _, _ in player.applySound() }
-            .task { cached = Fetcher.cachedBytes }
-            .sheet(isPresented: $signing) { SignIn() }
+        }.navigationTitle("Updates").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row<Page: View>(_ title: String, _ symbol: String, _ colour: Color, @ViewBuilder _ page: @escaping () -> Page) -> some View {
+        NavigationLink { page() } label: {
+            Label { Text(title) } icon: { Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).frame(width: 29, height: 29).background(colour.gradient, in: .rect(cornerRadius: 7, style: .continuous)) }
         }
     }
 

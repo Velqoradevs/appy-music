@@ -7,15 +7,49 @@ struct NowPlaying: View {
     @Environment(Player.self) private var player
     @Environment(Store.self) private var store
     @Environment(Analyzer.self) private var analyzer
-    @Environment(\.dismiss) private var dismiss
+    /// Takes the page away at once: by then it has already moved off the screen by itself.
+    let gone: () -> Void
     @State private var page = Page.cover
-    @State private var pulled = 0.0
+    /// How far down the page is: 0 open, 1 off the screen. One number for opening, dragging and closing, so they never argue.
+    @State private var place = 1.0
+    @State private var closing = false
+    @State private var ambient = false
     enum Page { case cover, lyrics, queue }
 
     var body: some View {
+        GeometryReader { screen in
+            let height = screen.size.height + screen.safeAreaInsets.top + screen.safeAreaInsets.bottom
+            ZStack {
+                Backdrop(song: player.song).clipShape(.rect(cornerRadius: place > 0 ? 40 : 0, style: .continuous)).ignoresSafeArea()
+                content
+            }
+            .offset(y: place * height)
+            .background { Color.black.opacity(0.45 * (1 - place)).ignoresSafeArea() }
+            .gesture(DragGesture(minimumDistance: 16)
+                .onChanged { if page == .cover, !closing { place = max(0, $0.translation.height) / height } }
+                .onEnded { drag in
+                    guard page == .cover, !closing else { return }
+                    let speed = drag.velocity.height
+                    if speed > 700 || (drag.translation.height > height * 0.22 && speed > -200) { close(speed / height) } else { withAnimation(.spring(duration: 0.4, bounce: 0.1)) { place = 0 } }
+                })
+        }
+        .environment(\.colorScheme, .dark)
+        .onAppear { withAnimation(.spring(duration: 0.45, bounce: 0)) { place = 0 } }
+        .onChange(of: player.song == nil) { _, none in if none { close() } }
+        .fullScreenCover(isPresented: $ambient) { AmbientPage() }
+    }
+
+    /// Carries on at the finger's own speed until the page is off the screen, and only then lets it go.
+    private func close(_ speed: Double = 0) {
+        guard !closing else { return }
+        closing = true
+        withAnimation(.interpolatingSpring(duration: 0.38, bounce: 0, initialVelocity: speed / max(0.2, 1 - place)), completionCriteria: .logicallyComplete) { place = 1 } completion: { gone() }
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             Capsule().fill(.white.opacity(0.4)).frame(width: 40, height: 5).padding(.top, 8).padding(.bottom, 10)
-                .frame(maxWidth: .infinity).contentShape(.rect).onTapGesture { dismiss() }.accessibilityLabel("Close").accessibilityAddTraits(.isButton).accessibilityIdentifier("close")
+                .frame(maxWidth: .infinity).contentShape(.rect).onTapGesture { close() }.accessibilityLabel("Close").accessibilityAddTraits(.isButton).accessibilityIdentifier("close")
             if page == .cover {
                 Spacer(minLength: 0)
                 MixCover().padding(.horizontal, 28)
@@ -36,12 +70,7 @@ struct NowPlaying: View {
             }.padding(.horizontal, 28)
         }
         .foregroundStyle(.white)
-        .background { Backdrop(song: player.song).ignoresSafeArea() }
-        .environment(\.colorScheme, .dark)
-        .offset(y: pulled)
-        .gesture(DragGesture(minimumDistance: 20).onChanged { if page == .cover { pulled = max(0, $0.translation.height) } }.onEnded { if pulled > 130 || page == .cover && $0.predictedEndTranslation.height > 400 { dismiss() }; withAnimation(.snappy) { pulled = 0 } })
         .animation(.smooth(duration: 0.35), value: page)
-        .onChange(of: player.song == nil) { _, gone in if gone { dismiss() } }
     }
 
     private var heading: some View {
@@ -56,6 +85,8 @@ struct NowPlaying: View {
                 Menu {
                     SongMenu(song: song)
                     Divider()
+                    if player.hasNext { Button("Mix Into the Next Song Now", systemImage: "arrow.right.to.line") { player.mixNow() } }
+                    Button("Ambient Mode", systemImage: "moon.stars") { ambient = true }
                     Menu("Sleep Timer", systemImage: "moon.zzz") {
                         ForEach([15, 30, 45, 60], id: \.self) { m in Button("\(m) minutes") { player.sleep(minutes: m) } }
                         Button("End of This Song") { player.sleep(minutes: 0) }
@@ -126,7 +157,7 @@ struct Backdrop: View {
                 Group {
                     if let image {
                         // Blurred once, when it was made, so drawing it costs next to nothing however it moves.
-                        TimelineView(.animation(minimumInterval: 1 / 20, paused: !store.settings.movingBackdrop)) { time in
+                        TimelineView(.animation(minimumInterval: 1 / 30, paused: !store.settings.movingBackdrop)) { time in
                             let t = store.settings.movingBackdrop ? time.date.timeIntervalSinceReferenceDate : 0
                             GeometryReader { g in
                                 let side = max(g.size.width, g.size.height)
@@ -135,6 +166,8 @@ struct Backdrop: View {
                                     Image(uiImage: image).resizable().interpolation(.high).frame(width: side * 1.7, height: side * 1.7).rotationEffect(.degrees(120 - t * 3.1)).opacity(0.5)
                                 }.position(x: g.size.width / 2, y: g.size.height / 2)
                             }
+                            // The turning copies are far bigger than the screen: uncut, they show as tilted sheets once the page moves.
+                            .clipped()
                         }
                     } else { LinearGradient(colors: Cover.colours(song), startPoint: .topLeading, endPoint: .bottomTrailing) }
                 }.overlay(.black.opacity(0.42))
@@ -262,61 +295,156 @@ struct LyricsPage: View {
     @State private var looking = true
     /// Following the song, until the listener scrolls by hand.
     @State private var following = true
+    /// The line being sung. Kept here so the page is only drawn again when it changes, not at every report of the position.
+    @State private var now = -1
 
     var body: some View {
         Group {
             if let lyrics {
-                let now = lyrics.timed ? lyrics.lines.last { $0.start <= player.position + 0.25 }?.id ?? -1 : -1
                 ScrollViewReader { scroll in
                     ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 22) {
+                        LazyVStack(alignment: .leading, spacing: 24) {
                             ForEach(lyrics.lines) { line in
-                                Group {
-                                    if line.id == now, store.settings.wordLyrics, !line.words.isEmpty { Sung(line: line) } else { Text(line.text.isEmpty ? " " : line.text) }
-                                }
-                                .font(.system(size: lyrics.timed ? 30 : 22, weight: .bold))
-                                .opacity(!lyrics.timed || line.id == now ? 1 : 0.38)
-                                .blur(radius: lyrics.timed && store.settings.lyricBlur && following && line.id != now ? min(4, Double(abs(line.id - now)) * 0.8) : 0)
-                                .scaleEffect(line.id == now || !lyrics.timed ? 1 : 0.96, anchor: .leading)
-                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect).id(line.id)
-                                .onTapGesture { if lyrics.timed { player.seek(line.start); following = true } }
+                                LyricRow(line: line, timed: lyrics.timed, away: lyrics.timed ? line.id - now : 0, blurred: store.settings.lyricBlur && following, sweep: store.settings.wordLyrics)
+                                    .id(line.id).onTapGesture { if lyrics.timed { player.seek(line.start); following = true } }
                             }
                             Text("Lyrics from \(lyrics.source)").font(.footnote).foregroundStyle(.white.opacity(0.4)).padding(.top, 10)
                         }.padding(.horizontal, 28).padding(.vertical, 60)
                     }
                     .accessibilityIdentifier("lyrics")
-                    .simultaneousGesture(DragGesture().onChanged { _ in following = false })
-                    .onChange(of: now, initial: true) { _, line in if following, line >= 0 { withAnimation(.spring(duration: 0.6, bounce: 0.12)) { scroll.scrollTo(line, anchor: UnitPoint(x: 0, y: 0.28)) } } }
+                    .simultaneousGesture(DragGesture().onChanged { _ in if following { following = false } })
+                    .onChange(of: now, initial: true) { _, line in if following, line >= 0 { withAnimation(.spring(duration: 0.65, bounce: 0.08)) { scroll.scrollTo(line, anchor: UnitPoint(x: 0, y: 0.28)) } } }
                     .task(id: following) { if !following { try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled { following = true } } }
-                    .animation(.smooth(duration: 0.4), value: now)
                 }
+                .background { Follow(lyrics: lyrics, now: $now) }
                 .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.08), .init(color: .black, location: 0.9), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
             } else if looking { ProgressView().tint(.white).frame(maxHeight: .infinity) }
             else { ContentUnavailableView("No lyrics found", systemImage: "quote.bubble").frame(maxHeight: .infinity) }
         }
         .task(id: player.song?.id) {
             lyrics = nil
+            now = -1
             looking = true
             if let song = player.song { lyrics = await AppModel.shared.lyrics.lyrics(song) }
             looking = false
         }
     }
 
-    /// The line being sung, lit word by word.
+    /// Reads the position by itself, so nothing around it has to.
+    private struct Follow: View {
+        let lyrics: Lyrics
+        @Binding var now: Int
+        @Environment(Player.self) private var player
+        var body: some View {
+            Color.clear.onChange(of: player.position, initial: true) { _, at in
+                let line = lyrics.timed ? lyrics.lines.last { $0.start <= at + 0.15 }?.id ?? -1 : -1
+                if line != now { withAnimation(.smooth(duration: 0.45)) { now = line } }
+            }
+        }
+    }
+}
+
+/// One line, with its backing vocals smaller underneath.
+struct LyricRow: View {
+    let line: LyricLine
+    let timed: Bool
+    /// Lines from the one being sung: 0 is that one.
+    let away: Int
+    let blurred: Bool
+    let sweep: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let on = !timed || away == 0
+        VStack(alignment: .leading, spacing: 6) {
+            text(line.words, line.text, on).font(.system(size: timed ? 30 : 22, weight: .bold))
+            if !line.behind.isEmpty { text(line.behind, line.behindText, on).font(.system(size: 19, weight: .semibold)).opacity(0.8) }
+        }
+        .opacity(on ? 1 : 0.38)
+        .blur(radius: timed && blurred && !on ? min(4, Double(abs(away)) * 0.8) : 0)
+        .scaleEffect(on ? 1 : 0.96, anchor: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+    }
+
+    @ViewBuilder private func text(_ words: [LyricWord], _ plain: String, _ on: Bool) -> some View {
+        if on, timed, sweep, !words.isEmpty { Sung(words: words, lift: !still) } else { Text(plain.isEmpty ? " " : plain) }
+    }
+
+    /// Lit from left to right as it is sung. The text is laid out once; only its light moves.
     private struct Sung: View {
-        let line: LyricLine
+        let words: [LyricWord]
+        let lift: Bool
         @Environment(Player.self) private var player
         /// The player reports its place a few times a second; between reports the clock carries on.
         @State private var anchor = (at: 0.0, date: Date.now)
         var body: some View {
+            let text = words.enumerated().reduce(Text("")) { text, word in
+                let trimmed = word.offset == 0 ? String(word.element.text.drop { $0 == " " }) : word.element.text
+                return text + Text(trimmed).customAttribute(SungWord(start: word.element.start, end: max(word.element.end, word.element.start + 0.08)))
+            }
             TimelineView(.animation(paused: !player.playing)) { time in
-                let at = anchor.at + (player.playing ? min(0.6, time.date.timeIntervalSince(anchor.date)) * AppModel.shared.store.settings.speed : 0)
-                line.words.reduce(Text("")) { text, word in
-                    let lit = min(1, max(0, (at - word.start + 0.05) / max(0.08, word.end - word.start)))
-                    return text + Text(word.text).foregroundStyle(.white.opacity(0.4 + 0.6 * lit))
-                }
+                text.textRenderer(Sweep(at: anchor.at + (player.playing ? min(0.6, time.date.timeIntervalSince(anchor.date)) * AppModel.shared.store.settings.speed : 0), lift: lift))
             }
             .onChange(of: player.position, initial: true) { _, at in anchor = (at, .now) }
         }
     }
+}
+
+struct SungWord: TextAttribute { let start: Double, end: Double }
+
+struct Sweep: TextRenderer {
+    let at: Double
+    let lift: Bool
+    var displayPadding: EdgeInsets { EdgeInsets(top: 4, leading: 2, bottom: 4, trailing: 2) }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            for run in line {
+                guard let word = run[SungWord.self] else { context.draw(run); continue }
+                let part = min(1, max(0, (at - word.start) / (word.end - word.start)))
+                var here = context
+                // Rises as it is sung and stays up with the rest of the line.
+                if lift { let t = min(1, max(0, (at - word.start) / max(0.25, word.end - word.start))); here.translateBy(x: 0, y: -2 * t * t * (3 - 2 * t)) }
+                if part >= 1 { here.draw(run); continue }
+                var dim = here
+                dim.opacity = 0.4
+                dim.draw(run)
+                guard part > 0 else { continue }
+                let box = run.typographicBounds.rect.insetBy(dx: -1, dy: -4), soft = min(14, box.width * 0.5)
+                let edge = box.minX + (box.width + soft) * part
+                here.clipToLayer { mask in
+                    mask.fill(Path(box), with: .linearGradient(Gradient(colors: [.white, .clear]), startPoint: CGPoint(x: edge - soft, y: 0), endPoint: CGPoint(x: edge, y: 0)))
+                }
+                here.draw(run)
+            }
+        }
+    }
+}
+
+/// A quiet screen for an iPhone on its stand: the time, the cover's colours and the line being sung. A tap leaves it.
+struct AmbientPage: View {
+    @Environment(Player.self) private var player
+    @Environment(\.dismiss) private var dismiss
+    @State private var lyrics: Lyrics?
+    @State private var drift = false
+    @State private var bright = UIScreen.main.brightness
+    var body: some View {
+        ZStack {
+            Backdrop(song: player.song).opacity(0.55).ignoresSafeArea()
+            VStack(spacing: 22) {
+                TimelineView(.everyMinute) { time in Text(time.date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute()).font(.system(size: 88, weight: .semibold, design: .rounded)).monospacedDigit() }
+                Cover(song: player.song, corner: 18).frame(maxWidth: 280)
+                VStack(spacing: 3) { Text(player.song?.title ?? "").font(.title3.bold()).lineLimit(1); Text(player.song?.artist ?? "").foregroundStyle(.white.opacity(0.55)).lineLimit(1) }
+                Text(line).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3).frame(height: 96, alignment: .top).contentTransition(.opacity).animation(.smooth, value: line)
+            }
+            .foregroundStyle(.white.opacity(0.88)).padding(36)
+            // Creeps, so nothing stays lit in one place all night.
+            .offset(x: drift ? 10 : -10, y: drift ? -16 : 16).animation(.linear(duration: 90).repeatForever(autoreverses: true), value: drift)
+        }
+        .background(.black).contentShape(.rect).onTapGesture { dismiss() }.statusBarHidden().persistentSystemOverlays(.hidden).accessibilityIdentifier("ambient")
+        .onAppear { drift = true; bright = UIScreen.main.brightness; UIScreen.main.brightness = min(bright, 0.3); UIApplication.shared.isIdleTimerDisabled = true }
+        .onDisappear { UIScreen.main.brightness = bright; UIApplication.shared.isIdleTimerDisabled = false }
+        .task(id: player.song?.id) { lyrics = nil; if let song = player.song { lyrics = await AppModel.shared.lyrics.lyrics(song) } }
+    }
+    private var line: String { guard let lyrics, lyrics.timed else { return "" }; return lyrics.lines.last { $0.start <= player.position + 0.15 }?.text ?? "" }
 }

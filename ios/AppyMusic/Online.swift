@@ -227,7 +227,8 @@ enum YouTubeMusic {
 
     /// The listener's own home feed.
     static func home() async throws -> [Shelf] {
-        let page = try await ask("browse", ["browseId": "FEmusic_home"], mine: true)
+        // Anyone's page while nobody is signed in.
+        let page = try await ask("browse", ["browseId": "FEmusic_home"], mine: GoogleSession.current.withLock { $0 != nil })
         var shelves: [Shelf] = []
         for shelf in find("musicCarouselShelfRenderer", in: page) {
             guard let head = find("title", in: shelf["header"] ?? [:]).first else { continue }

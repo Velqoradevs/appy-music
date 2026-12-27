@@ -34,9 +34,12 @@ final class TourTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["First Light 124"].firstMatch.waitForExistence(timeout: 90), "the songs were not added")
         shot("01-home")
-        app.buttons["Customise"].firstMatch.tap()
+        app.buttons["Settings"].firstMatch.tap()
+        app.buttons["Playback and Automix"].firstMatch.tap()
         let count = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Songs Measured' AND (label CONTAINS '2' OR value CONTAINS '2')")).firstMatch
         XCTAssertTrue(count.waitForExistence(timeout: 600), "the songs were not measured")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        sleep(1)
         app.buttons["Done"].tap()
         app.tabBars.buttons["Library"].tap()
         sleep(1)
@@ -113,7 +116,8 @@ final class TourTests: XCTestCase {
     /// As far as Google's own page: nobody's password belongs in a test.
     func testSignIn() throws {
         app.launch()
-        app.buttons["Customise"].firstMatch.tap()
+        app.buttons["Settings"].firstMatch.tap()
+        app.buttons["Account"].firstMatch.tap()
         let button = app.buttons["Sign In with Google"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 60))
         shot("19-account")
@@ -128,48 +132,49 @@ final class TourTests: XCTestCase {
         print("APPY sign-in page: \(app.webViews.staticTexts.allElementsBoundByIndex.prefix(8).map(\.label))")
     }
 
-    func testCustomise() throws {
+    func testSettings() throws {
         app.launch()
         XCTAssertTrue(app.staticTexts["First Light 124"].firstMatch.waitForExistence(timeout: 90))
-        app.buttons["Customise"].firstMatch.tap()
+        app.buttons["Settings"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 20))
-        shot("13-customise")
-        // A finger lands anywhere, so the page has to scroll from any kind of row.
-        let top = app.buttons["Sign In with Google"].firstMatch
-        for row in ["Songs Measured", "Length of a Mix", "Crossfade", "Even Loudness"] {
-            let found = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
-            XCTAssertTrue(found.waitForExistence(timeout: 20), row)
-            let before = top.frame.minY
-            let from = found.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -110)), withVelocity: XCUIGestureVelocity(500), thenHoldForDuration: 0.3)
+        shot("13-settings")
+        for name in ["Playback and Automix", "Sound and Equaliser", "DAC and Output", "Appearance", "Performance", "Lossless Sources", "Streaming and Storage", "Updates", "App Icon"] {
+            app.buttons[name].firstMatch.tap()
+            XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 20), "\(name) did not open")
+            shot("14-" + name.replacingOccurrences(of: " ", with: "-"))
+            if name == "App Icon" {
+                app.buttons["Gold"].firstMatch.tap()
+                sleep(3)
+                shot("16b-icon-changed")
+                if app.alerts.firstMatch.exists { app.alerts.buttons.firstMatch.tap() }
+            }
+            app.navigationBars.buttons.element(boundBy: 0).tap()
             sleep(1)
-            let moved = top.exists ? before - top.frame.minY : 999
-            print("APPY dragged from \(row): moved \(Int(moved))")
-            shot("14-from-" + row.replacingOccurrences(of: " ", with: "-"))
-            XCTAssertGreaterThan(moved, 40, "dragging from \(row) does not scroll")
-            for _ in 0..<2 where !(top.exists && abs(top.frame.minY - before) < 3) {
-                app.swipeDown(velocity: XCUIGestureVelocity(700)); sleep(1)
-                if !app.buttons["Done"].exists { app.buttons["Customise"].firstMatch.tap(); sleep(2) }
-            }
         }
-        func show(_ element: XCUIElement, _ name: String) {
-            for _ in 0..<12 where !(element.exists && element.isHittable) {
-                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.75))
-                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -330)), withVelocity: XCUIGestureVelocity(900), thenHoldForDuration: 0.2)
-            }
-            XCTAssertTrue(element.exists && element.isHittable, "\(name) cannot be reached")
-            shot(name)
-        }
-        show(app.buttons["Mono"].firstMatch, "16-icons")
-        app.buttons["Gold"].firstMatch.tap()
-        sleep(3)
-        shot("16b-icon-changed")
-        if app.alerts.firstMatch.exists { app.alerts.buttons.firstMatch.tap() }
-        show(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Website and Source'")).firstMatch, "17-foot")
-        app.buttons["Done"].tap()
-        app.tabBars.buttons["Library"].tap()
-        app.buttons["Favourites"].firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+    }
+
+    /// Down by a drag, up again, and down by the handle: nothing may be left on the screen, and nothing may show at its sides.
+    func testPlayerMoves() throws {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["First Light 124"].firstMatch.waitForExistence(timeout: 90))
+        app.staticTexts["First Light 124"].firstMatch.tap()
+        openPlayer()
         sleep(1)
-        shot("18-favourites")
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 110)), withVelocity: XCUIGestureVelocity(160), thenHoldForDuration: 0.6)
+        sleep(1)
+        shot("40-let-go-early")
+        XCTAssertTrue(app.staticTexts["elapsed"].exists, "a short drag closed the player")
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 420)), withVelocity: XCUIGestureVelocity(1200), thenHoldForDuration: 0)
+        for i in 0..<3 { shot("41-closing-\(i)") }
+        sleep(1)
+        XCTAssertFalse(app.staticTexts["elapsed"].exists, "the player did not close")
+        XCTAssertTrue(app.buttons["mini"].isHittable, "something was left over the page")
+        openPlayer()
+        app.buttons["close"].firstMatch.tap()
+        sleep(1)
+        XCTAssertTrue(app.buttons["mini"].isHittable)
+        shot("42-closed")
     }
 }

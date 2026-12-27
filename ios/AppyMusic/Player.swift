@@ -168,6 +168,7 @@ import SwiftUI
             do {
                 let url = try await fetcher.fetch(item.song)
                 guard !Task.isCancelled, current == item else { return }
+                matchOutput(url)
                 guard wake() else { loading = false; return }
                 try active.load(item, url, at: seconds)
                 level(at: 1)
@@ -213,6 +214,21 @@ import SwiftUI
             log.error("Engine: \(error.localizedDescription, privacy: .public)")
             return false
         }
+    }
+
+    /// Runs a USB DAC at the song's own rate. Anything else is mixed by the phone anyway, and is left alone.
+    private func matchOutput(_ url: URL) {
+        guard offline == nil, store.settings.matchRate else { return }
+        let session = AVAudioSession.sharedInstance()
+        guard session.currentRoute.outputs.contains(where: { $0.portType == .usbAudio }), let rate = (try? AVAudioFile(forReading: url))?.fileFormat.sampleRate, abs(session.sampleRate - rate) > 1 else { return }
+        if built { engine.pause() }
+        do { try session.setPreferredSampleRate(rate) } catch { log.error("Sample rate: \(error.localizedDescription, privacy: .public)") }
+    }
+    /// Where the sound goes, and at what rate, for the settings.
+    var output: String {
+        let session = AVAudioSession.sharedInstance()
+        guard let port = session.currentRoute.outputs.first else { return "Nothing" }
+        return "\(port.portName), \((session.sampleRate / 1000).formatted()) kHz"
     }
 
     // MARK: Looking ahead
@@ -262,12 +278,12 @@ import SwiftUI
     // MARK: Mixing
 
     private final class Armed {
-        let item: Item, mix: Mix?, start: Double, cue: Double, preroll: Double
+        let item: Item, mix: Mix?, start: Double, end: Double, cue: Double, preroll: Double
         let rampSteps: Int, rampBeat: Double
         var rampStep = 0, rolling = false
         var errors: [Double] = [], nudgeUntil = 0.0, quietUntil = 0.0
-        init(item: Item, mix: Mix?, start: Double = 0, cue: Double = 0, preroll: Double = 0) {
-            self.item = item; self.mix = mix; self.start = start; self.cue = cue; self.preroll = preroll
+        init(item: Item, mix: Mix?, start: Double = 0, end: Double = 0, cue: Double = 0, preroll: Double = 0) {
+            self.item = item; self.mix = mix; self.start = start; self.end = end; self.cue = cue; self.preroll = preroll
             let bend = mix.map { abs($0.outRate - 1) } ?? 0
             rampSteps = bend < 1e-4 ? 0 : Int((bend / Player.tempoStep).rounded(.up))
             rampBeat = mix.map { $0.beatSeconds > 0 ? $0.beatSeconds : 0.5 } ?? 0.5
@@ -320,22 +336,49 @@ import SwiftUI
             if length - at < Player.gaplessLead { arm(Armed(item: next, mix: nil), url, at: 0) }
             return
         }
-        let coming = Upcoming(start: mix.startTime, end: mix.endTime, style: mix.style, beatMatched: mix.beatMatched)
+        let (opens, closes) = pulled(mix, at, length)
+        let coming = Upcoming(start: opens, end: closes, style: mix.style, beatMatched: mix.beatMatched)
         if coming != upcoming { upcoming = coming }
         let bend = abs(mix.outRate - 1)
         let ramp = bend < 1e-4 ? 0 : (bend / Player.tempoStep).rounded(.up) * max(0.3, mix.beatSeconds)
-        if at < mix.startTime - ramp - Player.armLead { return }
+        if at < opens - ramp - Player.armLead { return }
 
         // Arriving late (a seek into the last seconds) still mixes, over what is left.
-        let start = max(mix.startTime, at + Player.lateStart)
-        if mix.endTime - start < Player.minBlend {
+        let start = max(opens, at + Player.lateStart)
+        if closes - start < Player.minBlend {
             if length - at < Player.gaplessLead { arm(Armed(item: next, mix: nil), url, at: 0) }
             return
         }
-        let cue = mix.cue + (start - mix.startTime) * mix.inRate / mix.outRate
+        let cue = mix.cue + (start - opens) * mix.inRate / mix.outRate
         let preroll = max(0, min(Player.prerollTime, cue / mix.inRate, start - at - Player.loadTime))
-        log.info("Mix \(from.title, privacy: .public) -> \(next.song.title, privacy: .public): \(mix.reason, privacy: .public) \(mix.style, privacy: .public) at \(start, format: .fixed(precision: 1)) s for \(mix.endTime - start, format: .fixed(precision: 1)) s, cue \(cue, format: .fixed(precision: 1)) s, rates \(mix.outRate, format: .fixed(precision: 3))/\(mix.inRate, format: .fixed(precision: 3))")
-        arm(Armed(item: next, mix: mix, start: start, cue: cue, preroll: preroll), url, at: cue - preroll * mix.inRate)
+        log.info("Mix \(from.title, privacy: .public) -> \(next.song.title, privacy: .public): \(mix.reason, privacy: .public) \(mix.style, privacy: .public) at \(start, format: .fixed(precision: 1)) s for \(closes - start, format: .fixed(precision: 1)) s, cue \(cue, format: .fixed(precision: 1)) s, rates \(mix.outRate, format: .fixed(precision: 3))/\(mix.inRate, format: .fixed(precision: 3))")
+        arm(Armed(item: next, mix: mix, start: start, end: closes, cue: cue, preroll: preroll), url, at: cue - preroll * mix.inRate)
+    }
+
+    /// The song asked to give way early, and where its mix was moved to.
+    @ObservationIgnored private var pull: (id: UUID, start: Double)?
+    var hasNext: Bool { nextIndex != nil }
+
+    /// Mixes into the next song from wherever this one is, with the mix that was planned for the pair.
+    func mixNow() {
+        guard case .idle = stage, let current, let to = nextIndex else { return }
+        guard playing, fetcher.file(queue[to].song) != nil, plan(current.song, queue[to].song, active.seconds, active.length)?.gapless == false else { next(); return }
+        pull = (current.id, 0)
+        schedule()
+    }
+
+    /// The mix's own times, or, after `mixNow`, the same mix brought forward by whole bars so the beats still meet.
+    private func pulled(_ mix: Mix, _ at: Double, _ length: Double) -> (Double, Double) {
+        guard let asked = pull else { return (mix.startTime, mix.endTime) }
+        let long = mix.endTime - mix.startTime
+        var start = asked.start
+        if start == 0 {
+            let from = at + Player.lateStart + 1, bar = mix.beatSeconds * 4
+            start = bar > 0 && mix.startTime > from ? mix.startTime - ((mix.startTime - from) / bar).rounded(.down) * bar : from
+        }
+        guard asked.id == current?.id, at < start + 2, start + long < length else { pull = nil; return (mix.startTime, mix.endTime) }
+        pull = (asked.id, start)
+        return (start, start + long)
     }
 
     private func plan(_ from: Song, _ to: Song, _ at: Double, _ length: Double) -> Mix? {
@@ -390,7 +433,7 @@ import SwiftUI
     private func blend(_ b: Blend) {
         let a = b.armed, mix = a.mix!
         let out = b.handed ? spare : active, into = b.handed ? active : spare
-        let progress = out.ended || out.file == nil ? 1 : min(1, max(0, (out.seconds - a.start) / (mix.endTime - a.start)))
+        let progress = out.ended || out.file == nil ? 1 : min(1, max(0, (out.seconds - a.start) / (a.end - a.start)))
         let levels = mix.levels(progress: progress), filters = mix.filters(progress: progress)
         into.fader = Double(levels.incoming)
         out.fader = Double(levels.outgoing)
