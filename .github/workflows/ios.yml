@@ -78,7 +78,7 @@ jobs:
           for n in 1 2 3; do xcodebuild -resolvePackageDependencies -project AppyMusic.xcodeproj -derivedDataPath DerivedData > resolve.log 2>&1 && break; echo 'Packages did not arrive; again'; sleep 10; done
           # One file that never finishes compiling can take the whole Mac down with it, log and all. It is named and stopped first.
           ( while sleep 20; do ps -Ao pid=,etime=,rss=,args= | grep '[s]wift-frontend' | while read -r PID TIME MB ARGS; do
-              case "$TIME" in 0[0-3]:*) SLOW=;; *) SLOW=yes;; esac
+              case "$TIME" in 0[0-6]:*) SLOW=;; *) SLOW=yes;; esac
               if [ -n "$SLOW" ] || [ "$MB" -gt 7000000 ]; then
                 echo "STUCK after $TIME with $((MB / 1024)) MB: $(echo "$ARGS" | grep -oE -- '-primary-file [^ ]+|-module-name [^ ]+' | tr '\n' ' ')"; kill -9 "$PID"
               fi; done; done ) &
