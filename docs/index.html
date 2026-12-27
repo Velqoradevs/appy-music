@@ -12,7 +12,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Appy Music", "url": "https://velqoradevs.github.io/appy-music/", "image": "https://velqoradevs.github.io/appy-music/social-preview.png", "screenshot": "https://velqoradevs.github.io/appy-music/android-player.png", "description": "Appy Music is a free, open source music player that beat-matches one song into the next. Plays your files, YouTube Music and your own FLAC on Android, iPhone, Windows, macOS and Linux.", "applicationCategory": "MultimediaApplication", "operatingSystem": "Android 10+, Android TV, iOS 18+, Windows 10+, macOS, Linux", "softwareVersion": "1.2.0", "downloadUrl": "https://github.com/Velqoradevs/appy-music/releases/latest", "license": "https://www.gnu.org/licenses/gpl-3.0.html", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@context": "https://schema.org", "@type": "WebSite", "name": "Appy Music", "url": "https://velqoradevs.github.io/appy-music/"}]</script>
 <link rel="preload" href="site/archivo.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="site/style.css?v=2">
+<link rel="stylesheet" href="site/style.css?v=3">
 <script>document.documentElement.classList.add('js');try{var t=localStorage.getItem('appy-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -30,6 +30,7 @@
 <p class="sub dim">Appy Music finds the beat in every song and lines the next one up with it. It plays your own files, lossless ones included, and YouTube Music.</p>
 <div class="get">
 <a class="btn main" data-os="android" href="https://github.com/Velqoradevs/appy-music/releases/download/v1.2.0/AppyMusic-1.2.0-Android.apk">Download for Android</a>
+<a class="btn" data-os="tv" href="https://github.com/Velqoradevs/appy-music/releases/download/v1.2.0/AppyMusic-1.2.0-Android.apk">Android TV</a>
 <a class="btn" data-os="windows" href="https://github.com/Velqoradevs/appy-music/releases/download/v1.2.0/AppyMusic-1.2.0-Windows.exe">Windows</a>
 <a class="btn" data-os="iphone" href="https://github.com/Velqoradevs/appy-music/releases/download/v1.1.0/AppyMusic-1.1.0-iPhone.ipa">iPhone</a>
 <a class="btn" href="#download">macOS</a>
@@ -89,7 +90,8 @@
 <h2 data-split="letters">Download Appy Music 1.2.0</h2>
 <p class="dim">Free, with no account to make and no adverts of its own. The Linux files are tested on Ubuntu 24.04 and KDE neon. The macOS app is started on real Macs before each release, but sound has not been tried there, so <a href="https://github.com/Velqoradevs/appy-music/issues">tell us</a> if something is wrong.</p>
 <div class="files">
-<a class="file big" data-os="android" data-label="Download" href="https://github.com/Velqoradevs/appy-music/releases/download/v1.2.0/AppyMusic-1.2.0-Android.apk"><h3>Android</h3><span><b>Android 10+ and Android TV</b>82 MB</span></a>
+<a class="file big" data-os="android" data-label="Download" href="https://github.com/Velqoradevs/appy-music/releases/download/v1.2.0/AppyMusic-1.2.0-Android.apk"><h3>Android</h3><span><b>Android 10 or newer</b>82 MB</span></a>
+<a class="file big" data-os="tv" data-label="Download" href="https://github.com/Velqoradevs/appy-music/releases/download/v1.2.0/AppyMusic-1.2.0-Android.apk"><h3>Android TV</h3><span><b>Made for the remote</b>82 MB</span></a>
 <a class="file big" data-os="iphone" data-label="Download" href="https://github.com/Velqoradevs/appy-music/releases/download/v1.1.0/AppyMusic-1.1.0-iPhone.ipa"><h3>iPhone</h3><span><b>iOS 18 or newer</b><em>1.1.0 for now, 37 MB</em></span></a>
 <a class="file big" data-os="windows" data-label="Download" href="https://github.com/Velqoradevs/appy-music/releases/download/v1.2.0/AppyMusic-1.2.0-Windows.exe"><h3>Windows</h3><span><b>Windows 10 and 11</b>149 MB</span></a>
 <a class="file" data-os="mac" data-label="Download" href="https://github.com/Velqoradevs/appy-music/releases/download/v1.2.0/AppyMusic-1.2.0-macOS-AppleSilicon.zip"><h3>macOS</h3><span><b>Apple silicon</b>150 MB</span></a>
@@ -109,7 +111,7 @@
 <details><summary>Does it play lossless FLAC?</summary><p>Yes. Your own FLAC files play as they are. You can also add your own Navidrome or Subsonic server on Android and iPhone, and a WebDAV folder on Android.</p></details>
 <details><summary>Does it run on older phones?</summary><p>It needs Android 10 or newer and works on 32-bit phones. Every heavy effect has its own switch, so it can be made much lighter.</p></details>
 <details><summary>Does it work without the internet?</summary><p>Yes. Your own files always do. Download a playlist, an album or a single song and it plays offline too, with its cover and lyrics.</p></details>
-<details><summary>Does it run on a TV?</summary><p>Yes, on Android TV, from the same Android file. It has been used on an emulator, not yet on a real TV.</p></details>
+<details><summary>Does it run on a TV?</summary><p>Yes, on Android TV, with the whole app made for the remote. On the TV, open <a href="tv/">velqoradevs.github.io/appy-music/tv</a> in a web browser or in the Downloader app, or bring the file over on a USB stick. It is the same file as for phones. It has been used on an emulator, not yet on a real TV.</p></details>
 <details><summary>Is there an iPhone version?</summary><p id="iosfaq">Yes, for iOS 18 and newer. Apple does not let it be installed straight from a website, so you sign it with your own Apple ID in Sideloadly or AltStore. It has been tested in Apple’s simulator, not yet on a real iPhone.</p></details>
 </div></section>
 </main>
@@ -119,6 +121,6 @@
 </footer>
 <dialog aria-labelledby="dt"><h2 id="dt"></h2><p></p><img src="site/qr.svg" width="172" height="172" alt="QR code that opens the Android download on your phone" loading="lazy" hidden><div class="row"><a class="btn main" id="go" data-os="android" href="#" hidden></a><button class="btn" id="copy" type="button" hidden>Copy link</button><button class="btn" id="shut" type="button">Close</button></div></dialog>
 <canvas id="trail" aria-hidden="true"></canvas><div id="blob" aria-hidden="true"><i></i><b></b></div>
-<script src="site/gsap.min.js" defer></script><script src="site/ScrollTrigger.min.js" defer></script><script src="site/smooothy.min.js" defer></script><script src="site/mix.js?v=2" defer></script><script src="site/app.js?v=3" defer></script>
+<script src="site/gsap.min.js" defer></script><script src="site/ScrollTrigger.min.js" defer></script><script src="site/smooothy.min.js" defer></script><script src="site/mix.js?v=2" defer></script><script src="site/app.js?v=4" defer></script>
 </body>
 </html>

@@ -134,7 +134,7 @@ input[type=range]::-moz-range-thumb{width:30px;height:44px;border:0;border-radiu
 .dl>p{margin:22px 0 44px;max-width:36em}
 .files{display:grid;grid-template-columns:repeat(6,1fr);gap:14px}
 .file{--x:50%;--y:50%;grid-column:span 2;position:relative;overflow:hidden;isolation:isolate;min-height:176px;padding:24px;border-radius:26px;background:var(--panel);text-decoration:none;display:flex;flex-direction:column;justify-content:space-between;gap:26px;transition:color .25s}
-.file.big{min-height:250px}
+.file.big{grid-column:span 3;min-height:210px}
 .file em{font-style:normal}
 .file::before{content:"";position:absolute;z-index:-1;left:var(--x);top:var(--y);width:20px;height:20px;margin:-10px;border-radius:50%;background:var(--accent);transform:scale(0);transition:transform .7s var(--ease)}
 .file h3{font-size:clamp(23px,2vw,30px);font-stretch:120%;letter-spacing:-.025em;line-height:1.1}

@@ -58,7 +58,7 @@ Everything is on the [releases page](https://github.com/Velqoradevs/appy-music/r
 
 | Your device | File | To install |
 |---|---|---|
-| **Android** 10 or newer, and **Android TV** | `AppyMusic-1.2.0-Android.apk` | Open the file and allow installing from it. Works on every phone, 32-bit ones too, and on a TV, where it opens made for the remote. |
+| **Android** 10 or newer, and **Android TV** | `AppyMusic-1.2.0-Android.apk` | Open the file and allow installing from it. Works on every phone, 32-bit ones too, and on a TV, where it opens made for the remote. On the TV, open `velqoradevs.github.io/appy-music/tv` in a web browser or in the Downloader app. |
 | **Android**, smaller download | `AppyMusic-1.2.0-Android-arm64.apk` | For most phones from the last few years. |
 | **iPhone**, iOS 18 or newer | [`AppyMusic-1.1.0-iPhone.ipa`](https://github.com/Velqoradevs/appy-music/releases/download/v1.1.0/AppyMusic-1.1.0-iPhone.ipa) | The version before, while 1.2.0 is in its last tests. See [On an iPhone](#on-an-iphone) below: Apple does not let an app be installed straight from a website. |
 | **Windows** 10 or 11 | `AppyMusic-1.2.0-Windows.exe` | Run it. Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*. |

@@ -354,6 +354,12 @@ $$('.desk .seg button').forEach((b, i) => b.onclick = () => { $$('.desk .seg but
     const a = e.target.closest('a[data-os]'); if (!a) return; const os = a.dataset.os;
     /* The button in the pop-up must stay as it is until the browser has followed it. */
     if (a.id === 'go') return void setTimeout(() => a.href.startsWith('intent:') ? d.close() : answer(os), 250);
+    /* On a TV the file simply downloads. Anywhere else, the way to the TV has to be told. */
+    if (os === 'tv') {
+      if (/Android.*(TV|BRAVIA|AFT|SHIELD|MiBOX|Chromecast)/i.test(ua)) return open('Your download has started', 'Open the file when it finishes. If the TV asks, allow this app to install others, then choose Install.');
+      if (ios) e.preventDefault();
+      return open('Get it on your TV', 'On the TV, open velqoradevs.github.io/appy-music/tv in a web browser or in the Downloader app.' + (ios ? '' : ' Or copy the file that is downloading now to a USB stick, and open it on the TV.'));
+    }
     if (inApp) {
       e.preventDefault();
       return open('Open this page in your browser', android ? 'The browser inside this app blocks downloads. Open the page in Chrome or your usual browser and the download will work.' : 'The browser inside this app blocks downloads. Copy the link and paste it into your browser.',
@@ -370,7 +376,7 @@ $$('.desk .seg button').forEach((b, i) => b.onclick = () => { $$('.desk .seg but
   }
   if (new URLSearchParams(location.search).get('get') === 'android') {
     $('.file[data-os=android]').classList.add('lit');
-    addEventListener('load', () => open('Download Appy Music for Android', 'It is 79 MB and works on Android 10 or newer.', { act: 'Download', href: $('.file[data-os=android]').href }));
+    addEventListener('load', () => open('Download Appy Music for Android', 'It is 82 MB and works on Android 10 or newer.', { act: 'Download', href: $('.file[data-os=android]').href }));
   }
   if (ios) { const g = $('.get'), p = $('[data-os=iphone]', g), a = $('[data-os=android]', g); a.classList.remove('main'); p.classList.add('main'); a.textContent = 'Android'; g.prepend(p); }
   if (/Windows/.test(ua)) { const g = $('.get'), w = $('[data-os=windows]', g), a = $('[data-os=android]', g); a.classList.remove('main'); w.classList.add('main'); w.textContent = 'Download for Windows'; a.textContent = 'Android'; g.prepend(w); }
