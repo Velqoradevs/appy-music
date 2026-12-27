@@ -57,9 +57,9 @@ actor LyricsFinder {
                 if back { marked = true }
                 return (LyricWord(start: at, end: at + (ms(s["duration"]) ?? 0.2), text: text), back)
             }
-            let (words, behind) = marked ? (all.filter { !$0.1 }.map(\.0), all.filter(\.1).map(\.0)) : split(all.map(\.0))
+            let (words, behind) = marked ? (all.filter { !$0.1 }.map { $0.0 }, all.filter { $0.1 }.map { $0.0 }) : split(all.map { $0.0 })
             // A line that is all backing is a line like any other.
-            let (main, back) = words.isEmpty ? (behind, []) : (words, bare(behind))
+            let main = words.isEmpty ? behind : words, back = words.isEmpty ? [] : bare(behind)
             let clean = (main.isEmpty ? line["text"] as? String ?? "" : main.map(\.text).joined()).trimmingCharacters(in: .whitespacesAndNewlines)
             return clean.isEmpty ? nil : LyricLine(id: 0, start: min(start, main.first?.start ?? start), text: clean, words: main, behind: back)
         }.sorted { $0.start < $1.start }.enumerated().map { LyricLine(id: $0, start: $1.start, text: $1.text, words: $1.words, behind: $1.behind) }

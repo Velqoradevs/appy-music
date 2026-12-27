@@ -16,6 +16,8 @@ struct NowPlaying: View {
     @State private var ambient = false
     enum Page { case cover, lyrics, queue }
 
+    init(gone: @escaping () -> Void) { self.gone = gone }
+
     var body: some View {
         GeometryReader { screen in
             let height = screen.size.height + screen.safeAreaInsets.top + screen.safeAreaInsets.bottom
