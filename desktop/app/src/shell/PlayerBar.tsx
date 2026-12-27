@@ -1,4 +1,5 @@
-﻿import { useEffect, useRef, useState } from 'react';
+﻿import { liquid } from '@/lib/liquidGlass';
+import { useEffect, useRef, useState } from 'react';
 import {
   BackwardIcon,
   ForwardIcon,
@@ -162,6 +163,7 @@ export function PlayerBar() {
       {/* Untransformed wrapper so FullScreenPlayer always measures the resting pill bounds. */}
       <div data-player-pill className="relative h-(--player-pill-height) w-[min(668px,100%)] rounded-pill">
         <div
+          ref={liquid}
           data-pill-catching={catching || undefined}
           onAnimationEnd={() => setCatching(false)}
           className={`glass-pill group/pill relative size-full rounded-pill px-4 ${

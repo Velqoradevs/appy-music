@@ -26,6 +26,7 @@ import { AutomixOverviewDialog } from './AutomixOverviewDialog';
 import { SongInfoDialog } from './SongInfoDialog';
 import { SoftwareUpdateHost } from './UpdateDialog';
 import { Toaster } from '@/components/Toaster';
+import { AmbientHost } from './AmbientMode';
 import { FullScreenPlayer } from './fullScreenLoader';
 import { useRouteMemoryAndScroll } from './navigationMemory';
 
@@ -183,6 +184,7 @@ export function AppShell() {
       </div>
       {banner}
 <FullScreenHost />
+      <AmbientHost />
       <AudioPipelineDialog />
       <AutomixOverviewDialog />
       <SongInfoDialog />

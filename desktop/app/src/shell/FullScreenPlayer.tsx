@@ -1,4 +1,7 @@
-﻿import { ChevronDown, Maximize, Minimize } from 'lucide-react';
+﻿import { liquidButton } from '@/lib/liquidGlass';
+import { ChevronDown, Maximize, Minimize, MoonStar } from 'lucide-react';
+import { useLook } from '@/state/look';
+import { FullCover } from './FullCover';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import {
@@ -375,6 +378,10 @@ export function FullScreenPlayer() {
     fullScreenPhase === 'open',
   );
   const close = useRef<HTMLButtonElement>(null);
+  const glassClose = useCallback((element: HTMLButtonElement | null) => {
+    close.current = element;
+    return element ? liquidButton(element) : undefined;
+  }, []);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const playerColRef = useRef<HTMLElement>(null);
@@ -773,9 +780,11 @@ export function FullScreenPlayer() {
   // ...and hides the controls and the pointer while it plays undisturbed.
   const hidden = theater && playing && idle ? ' pointer-events-none opacity-0' : '';
   const glassy = fullScreenTheme === 'glassy' && !theater;
-  const chromeStyle = glassy
-    ? 'grid size-8 place-items-center rounded-full bg-white/10 text-secondary ring-1 ring-white/18 [backdrop-filter:blur(18px)_saturate(1.5)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] transition-[background-color,color] duration-100 ease-in hover:bg-white/18 hover:text-primary'
-    : chromeButton;
+  // Liquid glass, like the bar's; over a video the plain ones stay out of its way.
+  const chromeStyle = theater
+    ? chromeButton
+    : 'grid size-8 place-items-center rounded-full bg-white/10 text-secondary ring-1 ring-white/18 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] transition-[background-color,color] duration-100 ease-in hover:bg-white/18 hover:text-primary';
+  const lens = theater ? undefined : liquidButton;
   const actionPillStyle = glassy
     ? 'grid size-8 flex-none place-items-center rounded-full bg-white/12 text-primary ring-1 ring-white/20 [backdrop-filter:blur(18px)_saturate(1.5)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-white/20'
     : 'grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary hover:bg-quaternary';
@@ -784,6 +793,17 @@ export function FullScreenPlayer() {
     !(windowMaximized && !windowFullScreen) && (Boolean(desktop?.window) || document.fullscreenEnabled);
 
   const isClosing = fullScreenPhase === 'closing';
+  // The cover flies in as a card, and becomes the full one once it has landed.
+  const fullCover = useLook((s) => s.fullCover) && !video && Boolean(nowPlaying.artworkUrl) && settled && !isClosing;
+  const motionArtwork = blurReady && !isClosing && !video && (
+    <DeferredMotionArtwork
+      videoId={nowPlaying.videoId}
+      title={nowPlaying.title}
+      artist={nowPlaying.artist}
+      album={track?.album?.name ?? downloadedAlbum}
+      playing={playing}
+    />
+  );
 
   return (
     <>
@@ -815,6 +835,11 @@ export function FullScreenPlayer() {
         paused={isClosing}
         variant={fullScreenTheme}
       />
+      {!theater && (
+        <FullCover url={nowPlaying.artworkUrl} shown={fullCover} aside={column}>
+          {fullCover && motionArtwork}
+        </FullCover>
+      )}
       {theater && (
         <div className="pointer-events-none absolute inset-0 animate-fade-in bg-black">
           <VideoSurface fit="contain" className="size-full" />
@@ -837,7 +862,7 @@ export function FullScreenPlayer() {
         <span className="h-1 w-9 rounded-pill bg-white/30 transition-[width,background-color] duration-150 group-hover/grabber:w-11 group-hover/grabber:bg-white/55 group-focus-visible/grabber:bg-white/65" />
       </button>
 
-      <button ref={close} data-fs-corner className={`${corner} top-4 left-5`} aria-label="Close" onClick={() => setFullScreen(false)}>
+      <button ref={theater ? close : glassClose} data-fs-corner className={`${corner} top-4 left-5`} aria-label="Close" onClick={() => setFullScreen(false)}>
         <ChevronDown size={22} />
       </button>
       {/* The music video's quality, just inside the full-screen button. */}
@@ -862,6 +887,7 @@ export function FullScreenPlayer() {
           leave full screen from the app. */}
       {showWindowFullScreen && (
         <button
+          ref={lens}
           data-fs-corner
           className={`${corner} top-4 ${videoLyricsOpen ? 'right-5 sm:right-[360px]' : 'right-5'}`}
           aria-label={windowFullScreen ? 'Exit full screen' : 'Enter full screen'}
@@ -895,9 +921,9 @@ export function FullScreenPlayer() {
             <div ref={artFlyRef} className="origin-center">
               {/* Shrinks a touch while paused, as Apple's does. Beside a column, a music video plays here at 16:9. */}
               <div
-                className={`relative w-(--art) rounded-[10px] shadow-[0_8px_32px_#00000040] transition-[scale] duration-450 ease-[cubic-bezier(0.34,1.3,0.64,1)] motion-reduce:transition-none${
+                className={`relative w-(--art) rounded-[10px] shadow-[0_8px_32px_#00000040] transition-[scale,opacity] duration-450 ease-[cubic-bezier(0.34,1.3,0.64,1)] motion-reduce:transition-none${
                   video ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'
-                }${playing ? '' : ' scale-92'}`}
+                }${playing ? '' : ' scale-92'}${fullCover ? ' opacity-0' : ''}`}
               >
                 {nowPlaying.artworkUrl && (
                   <>
@@ -933,15 +959,7 @@ export function FullScreenPlayer() {
                     />
                   </>
                 )}
-                {blurReady && !isClosing && !video && (
-                  <DeferredMotionArtwork
-                    videoId={nowPlaying.videoId}
-                    title={nowPlaying.title}
-                    artist={nowPlaying.artist}
-                    album={track?.album?.name ?? downloadedAlbum}
-                    playing={playing}
-                  />
-                )}
+                {!fullCover && motionArtwork}
                 {video && !theater && <VideoSurface className="absolute inset-0" />}
               </div>
             </div>
@@ -1038,6 +1056,7 @@ export function FullScreenPlayer() {
       )}
 
       <button
+        ref={lens}
         data-fs-corner
         className={`${corner} bottom-5 left-5 aria-pressed:text-primary`}
         aria-label="Lyrics"
@@ -1086,7 +1105,11 @@ export function FullScreenPlayer() {
             iconSize={18}
           />
         </div>
+        <button ref={lens} className={chromeStyle} aria-label="Ambient Mode" title="Ambient Mode" onClick={() => useLook.getState().setAmbient(true)}>
+          <MoonStar size={18} />
+        </button>
         <button
+          ref={lens}
           className={`${chromeStyle} aria-pressed:text-primary`}
           aria-label="Up Next"
           aria-pressed={showQueue}

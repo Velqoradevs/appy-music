@@ -1,3 +1,4 @@
+import { attachLiquid } from '@/lib/liquidGlass';
 import { Check } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -43,6 +44,7 @@ export function Menu({
   children,
 }: MenuProps) {
   const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => (panel.current ? attachLiquid(panel.current, { rim: 14, bend: 30, blur: 14 }) : undefined), []);
   const content = useRef<HTMLDivElement>(null);
   const closingRef = useRef(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);

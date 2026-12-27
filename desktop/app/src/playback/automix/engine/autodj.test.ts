@@ -218,3 +218,57 @@ describe('AutoDJ boundary & mix-in safety guards', () => {
     expect(plan.mixInTrackTime).toBeGreaterThanOrEqual(0);
   });
 });
+
+describe('AutoDJ.mixNow', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mockAnalyzerGet.mockReset();
+    mockAnalyzerGet.mockImplementation((id) => (id === 'one' ? makeTrackAnalysis('one', 240) : id === 'two' ? makeTrackAnalysis('two', 200) : null));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const build = (next: boolean) => {
+    const front = { ...makeFakeDeck({ id: 'A', durationSec: 240, expectedTrackTime: 60, reportedTrackTime: 60 }), isPlaying: true, durationSec: 240, anchor: vi.fn(), setVolume: vi.fn(), lock: vi.fn() } as unknown as Deck;
+    const back = { ...makeFakeDeck({ id: 'B', durationSec: 200, expectedTrackTime: 0, reportedTrackTime: 0 }), isPlaying: false, durationSec: 200, anchor: vi.fn(), setVolume: vi.fn(), lock: vi.fn() } as unknown as Deck;
+    const host = {
+      ctx: { currentTime: 100 } as AudioContext,
+      front: () => front,
+      back: () => back,
+      current: () => ({ videoId: 'one', title: 'one', artist: 'a' }),
+      next: () => (next ? { videoId: 'two', title: 'two', artist: 'a' } : null),
+      loadBack: vi.fn(async () => true),
+      handoff: vi.fn(),
+      finished: vi.fn(),
+      loopDecks: vi.fn(async () => Promise.reject(new Error('not here'))),
+      sungSpans: async () => null,
+      hold: vi.fn(),
+    } as unknown as AutomixHost;
+    return new AutoDJ(host);
+  };
+
+  it('waits for the ending until asked, then mixes at a phrase just ahead', async () => {
+    const dj = build(true);
+    dj.start();
+    await vi.advanceTimersByTimeAsync(600);
+    // Left alone, this pair mixes near the ending, almost two minutes away.
+    expect(dj.snapshot.window!.startSec).toBeGreaterThan(150);
+
+    expect(dj.mixNow()).toBe(true);
+    await vi.advanceTimersByTimeAsync(600);
+    const { startSec } = dj.snapshot.window!;
+    // The song is at 60 s. A phrase is at most 16 bars of 2 s.
+    expect(startSec).toBeGreaterThan(60);
+    expect(startSec).toBeLessThan(60 + 2.5 + 33);
+    // On the grid: the first downbeat is at 0.5 s and a bar lasts 2 s.
+    expect((startSec - 0.5) % 2).toBeCloseTo(0, 3);
+    dj.stop();
+  });
+
+  it('says no when nothing comes next', async () => {
+    const dj = build(false);
+    dj.start();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(dj.mixNow()).toBe(false);
+    dj.stop();
+  });
+});

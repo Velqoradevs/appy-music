@@ -361,6 +361,11 @@ export function getMixBeat(): { phase: number | null } | null {
   return graph?.dj.mixBeat() ?? null;
 }
 
+/** Mixes into the next song now, at the next phrase. False when Automix has nothing to mix. */
+export function mixNow(): boolean {
+  return graph?.dj.mixNow() ?? false;
+}
+
 export function getMixProgress(): number | null {
   return graph?.dj.mixProgress() ?? null;
 }

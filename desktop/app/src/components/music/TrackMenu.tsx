@@ -91,7 +91,7 @@ import { ArtistChoices } from './ArtistChoices';
 import { describeStream } from '@/shell/NerdStats';
 import { albumPageFor, artistPageFor } from '@/shell/nowPlayingLinks';
 import { openSongInfo } from '@/shell/SongInfoDialog';
-import { convertVersion, revertToOriginal, upgradeQuality, usePlayer } from '@/state/player';
+import { convertVersion, mixNow, revertToOriginal, upgradeQuality, usePlayer } from '@/state/player';
 import { copyText, toast } from '@/state/toast';
 import { useUi } from '@/state/ui';
 
@@ -808,6 +808,17 @@ function TrackMenuItems({
           >
             Sleep timer
           </MenuItem>
+          {automix && (
+            <MenuItem
+              icon={<AutomixIcon size={17} />}
+              onSelect={() => {
+                onClose();
+                if (!mixNow()) toast('There is no next song to mix into yet');
+              }}
+            >
+              Mix into the next song now
+            </MenuItem>
+          )}
           {automix && (
             <MenuItem icon={<AutomixIcon size={17} />} onSelect={() => (onClose(), useUi.getState().setAutomixOverviewOpen(true))}>
               Automix overview

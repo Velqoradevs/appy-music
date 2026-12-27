@@ -1,5 +1,5 @@
 ﻿import { lazy, Suspense, useEffect, useState } from 'react';
-import { AudioLines, ChevronRight, Gauge, Layers, Link2, Palette, PenTool, Quote, ShieldCheck } from 'lucide-react';
+import { AudioLines, ChevronRight, Gauge, Layers, Link2, Maximize, MoonStar, Palette, PenTool, Quote, ShieldCheck } from 'lucide-react';
 import { config } from '@/config';
 import { PageHeader } from '@/components/PageHeader';
 import { useAppleSettings, type MotionQuality } from '@/data/apple/motionArt';
@@ -15,6 +15,7 @@ import { useLyricsSettings } from '@/lyrics/settings';
 import { AppleMusicToggles, LyricSourcesAccess, Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 import { useEasing, type Effects } from '@/state/easing';
+import { useLook } from '@/state/look';
 import { useUi, type FullScreenTheme, type ThemePreference } from '@/state/ui';
 
 const LyricsSettings = lazy(() => import('@/shell/LyricsSettings').then((m) => ({ default: m.LyricsSettings })));
@@ -29,6 +30,17 @@ const EFFECTS_OPTIONS: { value: Effects; label: string }[] = [
   { value: 'auto', label: 'Auto' },
   { value: 'full', label: 'Full' },
   { value: 'light', label: 'Light' },
+];
+
+const COVER_OPTIONS = [
+  { value: 'full', label: 'Full' },
+  { value: 'card', label: 'Card' },
+];
+const AMBIENT_OPTIONS = [
+  { value: '0', label: 'Off' },
+  { value: '2', label: '2' },
+  { value: '5', label: '5' },
+  { value: '10', label: '10' },
 ];
 
 const FULLSCREEN_THEME_OPTIONS: { value: FullScreenTheme; label: string }[] = [
@@ -195,6 +207,7 @@ export default function AppearanceSettingsPage() {
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
   const { effects, slow, setEffects } = useEasing();
+  const { fullCover, setFullCover, ambientAfter, setAmbientAfter } = useLook();
   const fullScreenTheme = useUi((s) => s.fullScreenTheme);
   const setFullScreenTheme = useUi((s) => s.setFullScreenTheme);
   const motion = useAppleSettings((s) => s.motion);
@@ -221,6 +234,22 @@ export default function AppearanceSettingsPage() {
               </span>
             </span>
             <SegmentedPills label="Glass Effects" value={effects} options={EFFECTS_OPTIONS} onChange={setEffects} />
+          </div>
+          <div className={`${settingsUi.row} gap-4`}>
+            <span className={settingsUi.rowIcon} aria-hidden="true"><Maximize size={18} /></span>
+            <span className={settingsUi.rowText}>
+              <span>Player Cover</span>
+              <span className={settingsUi.rowDetail}>Full fills the full-screen player with the cover, melting into its colours. Card is the square one.</span>
+            </span>
+            <SegmentedPills label="Player Cover" value={fullCover ? 'full' : 'card'} options={COVER_OPTIONS} onChange={(v) => setFullCover(v === 'full')} />
+          </div>
+          <div className={`${settingsUi.row} gap-4`}>
+            <span className={settingsUi.rowIcon} aria-hidden="true"><MoonStar size={18} /></span>
+            <span className={settingsUi.rowText}>
+              <span>Ambient Mode</span>
+              <span className={settingsUi.rowDetail}>A quiet screen with the time, the cover and the line being sung. Opens from the moon in the full-screen player, or by itself after this many minutes.</span>
+            </span>
+            <SegmentedPills label="Start Ambient Mode after" value={String(ambientAfter)} options={AMBIENT_OPTIONS} onChange={(v) => setAmbientAfter(Number(v))} />
           </div>
         </section>
 

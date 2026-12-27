@@ -132,6 +132,8 @@ export class AutoDJ {
   private loadToken = 0;
   private window: MixWindow | null = null;
   /** Both songs of the coming mix are analysed (the seek bar shows nothing until they are). */
+  /** The song a listener asked to leave early, and where in it the mix now begins. */
+  private pulled: { key: string; at: number | null } | null = null;
   private bothAnalyzed = false;
   /** Appy Music: the loop mix for the coming pair, once its bars are chosen and loaded on the decks. */
   private loopPlan: LoopMixPlan | null = null;
@@ -236,6 +238,7 @@ export class AutoDJ {
    * once the glide is gone.
    */
   cancel(): void {
+    this.pulled = null;
     this.loadToken++;
     if (this.loopTimes && this.blend && this.loopDecks) {
       // Settle onto the song that's ahead in the mix, where its deck is now.
@@ -278,6 +281,35 @@ export class AutoDJ {
     this.push();
   }
 
+  /**
+   * Mixes into the next song from here instead of waiting for the ending: at
+   * the next phrase, so it still lands on the music. False when there is
+   * nothing to mix into, or a mix is on already.
+   */
+  mixNow(): boolean {
+    const playing = this.host.current();
+    if (this.state !== 'playing' || !playing || !this.host.next()) return false;
+    this.pulled = { key: playing.videoId, at: null };
+    this.loopPlan = null;
+    void this.tick();
+    return true;
+  }
+
+  /** The song as it would be if its ending began where the listener asked. */
+  private broughtForward(cur: TrackAnalysis): TrackAnalysis {
+    const pulled = this.pulled;
+    if (!pulled || pulled.key !== cur.fileKey) return cur;
+    const front = this.host.front();
+    const pos = Math.max(0, front.expectedTrackTime ?? front.reportedTrackTime);
+    const grid = gridOf(cur);
+    if (!grid || cur.gridConfidence < MIN_GRID_CONFIDENCE) return { ...cur, outroStartSec: pos + 13 };
+    // Chosen once, and again only when the next song was still loading as it went by.
+    if (pulled.at === null || pulled.at < pos + 0.5) pulled.at = phraseAtOrBefore(grid, pos + 2.5) + grid.phraseSec;
+    const next = this.nextKey ? analyzer.get(this.nextKey) : null;
+    const bars = plannedBars(this.transitionBars, cur, next ?? null, front.timeline.rateAt(this.host.ctx.currentTime) || 1);
+    return { ...cur, outroStartSec: Math.min(cur.outroStartSec ?? cur.durationSec, pulled.at + bars * grid.barSec + 0.01) };
+  }
+
   /** The outgoing track ran out before the midpoint (a stalled stream): hand over now. */
   forceHandoff(): boolean {
     if (!this.blend || this.blend.handedOff) return false;
@@ -316,6 +348,7 @@ export class AutoDJ {
         this.currentKey = playing.videoId;
         this.nextKey = null;
         this.nextLoadedKey = null;
+        if (this.pulled?.key !== playing.videoId) this.pulled = null;
 
         this.candidates = [];
         this.window = null;
@@ -358,12 +391,12 @@ export class AutoDJ {
       const validCurrent = currentTruncated ? null : rawCurrent;
       const nextAnalysis = analyzer.get(queued.videoId);
       this.bothAnalyzed = validCurrent !== null && nextAnalysis !== null;
-      const cur = asOutgoing(
+      const cur = this.broughtForward(asOutgoing(
         this.bothAnalyzed
           ? validCurrent!
           : stubAnalysis(playing, liveDur > 1 ? liveDur : (validCurrent?.durationSec ?? 0)),
-      );
-      if (this.bothAnalyzed && !this.loopPlan && this.trackRemaining() < LOOP_PREPARE_SEC) {
+      ));
+      if (this.bothAnalyzed && !this.loopPlan && !this.pulled && this.trackRemaining() < LOOP_PREPARE_SEC) {
         void this.prepareLoopMix(cur, nextAnalysis!);
       }
       const remaining = this.timeToMixOut(cur);
@@ -521,7 +554,7 @@ export class AutoDJ {
       await inDeck.load(next.fileKey, inRegion);
       // the two whole decodes the regions were cut from
       collectGarbage();
-      if (!stillWanted()) return;
+      if (!stillWanted() || this.pulled) return;
       this.loopPlan = plan;
     } catch (error) {
       console.warn('automix: loop mix not prepared', error);
@@ -591,6 +624,7 @@ export class AutoDJ {
   }
 
   private completeTransition(): void {
+    this.pulled = null;
     const blend = this.blend;
     if (blend) {
       trace(
