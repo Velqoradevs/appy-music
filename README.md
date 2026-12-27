@@ -4,11 +4,11 @@
 
 <p align="center">
   <b>A free, open source music player with Automix, which mixes your songs like a DJ.</b><br>
-  Your own files, YouTube Music and free lossless FLAC, for Android, iPhone, Windows, macOS and Linux.
+  Your own files, YouTube Music and your own FLAC, for Android, iPhone, Windows, macOS and Linux.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Velqoradevs/appy-music/releases/latest"><b>Download Appy Music 1.1.0</b></a> · <a href="https://velqoradevs.github.io/appy-music/"><b>Website</b></a>
+  <a href="https://github.com/Velqoradevs/appy-music/releases/latest"><b>Download Appy Music 1.2.0</b></a> · <a href="https://velqoradevs.github.io/appy-music/"><b>Website</b></a>
 </p>
 
 ## Screenshots
@@ -16,23 +16,41 @@
 ### Android
 
 <table align="center">
-<tr><td align="center"><img src="docs/android-player.png" alt="Now playing, in FLAC" width="250"><br>Now playing, in FLAC</td><td align="center"><img src="docs/android-lossless.png" alt="Free lossless, built in" width="250"><br>Free lossless, built in</td><td align="center"><img src="docs/android-icons.png" alt="Twelve icons" width="250"><br>Twelve icons</td></tr>
-<tr><td align="center"><img src="docs/android-effects.png" alt="Switch off what is heavy" width="250"><br>Switch off what is heavy</td><td align="center"><img src="docs/android-quality.png" alt="Sound quality" width="250"><br>Sound quality</td><td align="center"><img src="docs/android-colours.png" alt="Your own colours" width="250"><br>Your own colours</td></tr>
+<tr><td align="center"><img src="docs/android-player.png" alt="The player" width="250"><br>The player</td><td align="center"><img src="docs/android-home.png" alt="Home" width="250"><br>Home</td><td align="center"><img src="docs/android-lyrics.png" alt="Lyrics, word by word" width="250"><br>Lyrics, word by word</td></tr>
+<tr><td align="center"><img src="docs/android-ambient.png" alt="Ambient Mode" width="250"><br>Ambient Mode</td><td align="center"><img src="docs/android-downloads.png" alt="Downloads" width="250"><br>Downloads</td><td align="center"><img src="docs/android-settings.png" alt="Settings" width="250"><br>Settings</td></tr>
+</table>
+
+### Android TV
+
+<table align="center">
+<tr><td align="center"><img src="docs/tv-home.png" alt="Home, with a remote" width="420"><br>Home, with a remote</td><td align="center"><img src="docs/tv-player.png" alt="The player and lyrics" width="420"><br>The player and lyrics</td></tr>
 </table>
 
 ### iPhone
 
 <table align="center">
-<tr><td align="center"><img src="docs/iphone-player.png" alt="Now playing, in FLAC" width="250"><br>Now playing, in FLAC</td><td align="center"><img src="docs/iphone-lyrics.png" alt="Lyrics, word by word" width="250"><br>Lyrics, word by word</td><td align="center"><img src="docs/iphone-icons.png" alt="Twelve icons" width="250"><br>Twelve icons</td></tr>
+<tr><td align="center"><img src="docs/iphone-player.png" alt="The player" width="250"><br>The player</td><td align="center"><img src="docs/iphone-home.png" alt="Home" width="250"><br>Home</td></tr>
+<tr><td align="center"><img src="docs/iphone-lyrics.png" alt="Lyrics, word by word" width="250"><br>Lyrics, word by word</td><td align="center"><img src="docs/iphone-library.png" alt="Library, with Downloads" width="250"><br>Library, with Downloads</td></tr>
 </table>
 
 ### Windows
 
-<p align="center"><img src="docs/windows-home.png" alt="Appy Music on Windows" width="90%"></p>
+<table align="center">
+<tr><td align="center"><img src="docs/windows-player.png" alt="A full cover that melts into its colours" width="420"><br>A full cover that melts into its colours</td><td align="center"><img src="docs/windows-home.png" alt="Home, under liquid glass" width="420"><br>Home, under liquid glass</td></tr>
+<tr><td align="center"><img src="docs/windows-ambient.png" alt="Ambient Mode" width="420"><br>Ambient Mode</td><td align="center"><img src="docs/windows-menu.png" alt="Mix into the next song now" width="420"><br>Mix into the next song now</td></tr>
+</table>
 
-### Linux, on KDE neon
+### macOS
 
-<p align="center"><img src="docs/linux-home.png" alt="Appy Music running on KDE neon" width="90%"></p>
+<table align="center">
+<tr><td align="center"><img src="docs/mac-player.png" alt="The player, on a real Mac" width="420"><br>The player, on a real Mac</td><td align="center"><img src="docs/mac-ambient.png" alt="Ambient Mode" width="420"><br>Ambient Mode</td></tr>
+</table>
+
+### Linux
+
+<table align="center">
+<tr><td align="center"><img src="docs/linux-home.png" alt="Home, on a KDE Plasma desktop" width="560"><br>Home, on a KDE Plasma desktop</td></tr>
+</table>
 
 ## Download
 
@@ -40,24 +58,24 @@ Everything is on the [releases page](https://github.com/Velqoradevs/appy-music/r
 
 | Your device | File | To install |
 |---|---|---|
-| **Android** 10 or newer | `AppyMusic-1.1.0-Android.apk` | Open the file and allow installing from it. Works on every phone, 32-bit ones too. |
-| **Android**, smaller download | `AppyMusic-1.1.0-Android-arm64.apk` | For most phones from the last few years. |
-| **iPhone**, iOS 18 or newer | `AppyMusic-1.1.0-iPhone.ipa` | See [On an iPhone](#on-an-iphone) below: Apple does not let an app be installed straight from a website. |
-| **Windows** 10 or 11 | `AppyMusic-1.1.0-Windows.exe` | Run it. Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*. |
-| **macOS**, Apple silicon | `AppyMusic-1.1.0-macOS-AppleSilicon.zip` | Unzip it and follow `READ ME FIRST.txt`. |
-| **macOS**, Intel | `AppyMusic-1.1.0-macOS-Intel.zip` | The same. |
-| **Linux**, KDE neon, Ubuntu 24.04 and Debian | `AppyMusic-1.1.0-Linux.deb` | `sudo apt install ./AppyMusic-1.1.0-Linux.deb` |
-| **Linux**, any system | `AppyMusic-1.1.0-Linux.AppImage` | Allow it to run (Properties, Permissions, or `chmod +x`), then open it. |
-| **Linux**, without packages | `AppyMusic-1.1.0-Linux.tar.gz` | Unpack it and run `appy-music`. |
+| **Android** 10 or newer, and **Android TV** | `AppyMusic-1.2.0-Android.apk` | Open the file and allow installing from it. Works on every phone, 32-bit ones too, and on a TV, where it opens made for the remote. |
+| **Android**, smaller download | `AppyMusic-1.2.0-Android-arm64.apk` | For most phones from the last few years. |
+| **iPhone**, iOS 18 or newer | `AppyMusic-1.2.0-iPhone.ipa` | In its last tests, and added here when it passes. See [On an iPhone](#on-an-iphone) below: Apple does not let an app be installed straight from a website. |
+| **Windows** 10 or 11 | `AppyMusic-1.2.0-Windows.exe` | Run it. Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*. |
+| **macOS**, Apple silicon | `AppyMusic-1.2.0-macOS-AppleSilicon.zip` | Unzip it and follow `READ ME FIRST.txt`. |
+| **macOS**, Intel | `AppyMusic-1.2.0-macOS-Intel.zip` | The same. |
+| **Linux**, KDE neon, Ubuntu 24.04 and Debian | `AppyMusic-1.2.0-Linux.deb` | `sudo apt install ./AppyMusic-1.2.0-Linux.deb` |
+| **Linux**, any system | `AppyMusic-1.2.0-Linux.AppImage` | Allow it to run (Properties, Permissions, or `chmod +x`), then open it. |
+| **Linux**, without packages | `AppyMusic-1.2.0-Linux.tar.gz` | Unpack it and run `appy-music`. |
 
-The Android app has been run on real phones. The Windows, macOS and Linux apps are installed and started automatically before they are published: on Windows, on Apple silicon and Intel Macs, on Ubuntu 24.04 and on KDE neon. Sound and sign-in have not been tried on a real Mac. The iPhone app is tested in Apple's simulator, not yet on a real iPhone, and playing YouTube Music songs there has not been tested. If something does not work, please [open an issue](https://github.com/Velqoradevs/appy-music/issues).
+The Android app has been run on real phones, and its TV side on an emulator, not yet on a real TV. DAC output has not been tried with a real DAC. The Windows, macOS and Linux apps are installed and started automatically before they are published: on Windows, on Apple silicon and Intel Macs, on Ubuntu 24.04 and on KDE neon. Sound and sign-in have not been tried on a real Mac. The iPhone app is tested in Apple's simulator, not yet on a real iPhone, and playing YouTube Music songs there has not been tested. If something does not work, please [open an issue](https://github.com/Velqoradevs/appy-music/issues).
 
 ### On an iPhone
 
 The file is not signed, so a sideloading tool has to sign it with your own Apple ID:
 
 1. Install [Sideloadly](https://sideloadly.io) or [AltStore](https://altstore.io) on your computer, and connect the iPhone.
-2. Open `AppyMusic-1.1.0-iPhone.ipa` in it and sign in with your Apple ID.
+2. Open `AppyMusic-1.2.0-iPhone.ipa` in it and sign in with your Apple ID.
 3. On the iPhone, trust yourself under *Settings, General, VPN & Device Management*, and switch on *Developer Mode* under *Privacy & Security* if it asks.
 
 With a free Apple ID the app has to be renewed every 7 days, which these tools can do for you. With a paid developer account it lasts a year.
@@ -67,24 +85,28 @@ With a free Apple ID the app has to be renewed every 7 days, which these tools c
 **On every device**
 - **Automix**: finds the tempo, beat, key and vocals of each song on your own device, then blends one into the next.
 - **YouTube Music**: search and play, with Google sign-in for your playlists and home feed.
-- **Lossless**: free FLAC from the Internet Archive is built in, with nothing to set up. Add your own sources for more.
-- **Lyrics** that follow the song word by word, from several providers.
+- **Lossless**: your own FLAC files play as they are. Add your own music server to stream more.
+- **Lyrics** that follow the song word by word, from LRCLIB and several other providers, looked up ahead of time and kept.
+- **Ambient Mode**: the time, the cover and the line being sung, on a quiet screen.
+- **Mix Into the Next Song Now**, from any point in a song.
 - **Canvas**: looping videos behind the player (not on iPhone).
-- **Liquid glass** design, with light and dark themes.
+- **Liquid glass** design, with light and dark themes, and a player whose cover fills the screen and melts into its own colours.
 - **Import From a Link**: paste a public playlist or album from Spotify, Apple Music, Amazon Music, YouTube, JioSaavn or Deezer, and it is saved in the app. No account with them is needed.
 - **Local Music Only**, a switch that shows only the music on your device, and word of new versions.
-- Downloads, crossfade, playback speed and a sleep timer.
+- Downloads that play with no internet, crossfade, playback speed and a sleep timer.
 
 **On iPhone**
 - A native app with Apple's own Liquid Glass on iOS 26, and the same Automix engine as Android.
 - Your own files, through the Files app, and Navidrome or Subsonic servers.
+- Downloads for whole lists, a page for what you play most, and backup and restore.
 - Lock screen, Control Centre and AirPlay.
 - Equaliser, karaoke, pitch and balance, twelve app icons, and a switch for every heavy effect.
 - Not there yet: Canvas, Last.fm, WebDAV, add-ons and widgets.
 
 **On Android**
-- Plays the music already on your phone.
-- An on/off switch for every heavy effect, which also ease off by themselves on slower phones, and up to 120 Hz on screens that have it.
+- Plays the music already on your phone, and runs on Android TV with a remote.
+- Sends sound straight to a USB DAC, with a list of your own DACs.
+- An on/off switch for every heavy effect, which also ease off by themselves on slower phones, a steady 60 frames a second, and more on faster screens if you want it.
 - Songs and charts from JioSaavn's catalogue, played from YouTube Music or a lossless source.
 - Four tab bars: glass, normal, pill and frosted.
 - Separate sound quality for Wi-Fi, mobile data and downloads.
@@ -101,9 +123,9 @@ With a free Apple ID the app has to be renewed every 7 days, which these tools c
 ## Good to know
 
 - YouTube Music is reached unofficially. It can stop working when YouTube changes something, and Google could limit an account that signs in here. A spare account is safer.
-- 160 kbps is the most YouTube Music gives without Premium. The built-in lossless source has concerts and free releases, **not chart albums**.
+- 160 kbps is the most YouTube Music gives without Premium. Lossless needs your own files or your own music server.
 - Automix measures a song before it can mix it. On a slow phone that can take most of the song; a plain crossfade is used until it is ready.
-- Appy Music is not connected to Apple, Google, YouTube, Spotify or the Internet Archive.
+- Appy Music is not connected to Apple, Google, YouTube or Spotify.
 
 ## Build it yourself
 
