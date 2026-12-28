@@ -177,7 +177,7 @@ class GoogleAccount(private val secure: SecureStore, private val youtube: YouTub
         visitorId?.let { c.setRequestProperty("X-Goog-Visitor-Id", it) }
         c.outputStream.use { it.write(payload.toString().encodeToByteArray()) }
         if (c.responseCode == 401 || c.responseCode == 403) {
-            throw IOException(if (s != null) "YouTube Music asked you to sign in again" else "YouTube Music refused the request (HTTP ${c.responseCode})")
+            throw if (s != null) com.halo.music.online.SessionExpired() else IOException("YouTube Music refused the request (HTTP ${c.responseCode})")
         }
         if (c.responseCode != 200) throw IOException("YouTube Music answered ${c.responseCode}")
         return json.parseToJsonElement(c.inputStream.use { it.readBytes().decodeToString() }).jsonObject.also {

@@ -11,14 +11,17 @@ internal data class AudioAddress(val url: String, val kbps: Int, val bytes: Long
 
 internal class PlaybackDenied(message: String) : IOException(message)
 
+/** The listener's sign-in has run out. Songs still play without it. */
+internal class SessionExpired : IOException("YouTube Music asked you to sign in again")
+
 private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
 
 /** Only accept direct audio URLs returned for this track. The extractor handles other formats. */
 internal fun playerAudio(reply: JsonObject, id: String, ceiling: Int): AudioAddress? {
     val status = (reply["playabilityStatus"] as? JsonObject)?.text("status") ?: return null
-    if (status != "OK") {
-        throw PlaybackDenied(if (status == "LOGIN_REQUIRED") "YouTube requires sign in" else "YouTube declined playback")
-    }
+    if (status == "LOGIN_REQUIRED") throw PlaybackDenied("YouTube requires sign in")
+    // Without the web player's own page this answers UNPLAYABLE for ordinary songs, so it says nothing about the song.
+    if (status != "OK") return null
     if ((reply["videoDetails"] as? JsonObject)?.text("videoId") != id) return null
     val formats = (reply["streamingData"] as? JsonObject)?.get("adaptiveFormats") as? JsonArray ?: return null
     val audio = formats.mapNotNull { item ->
@@ -56,7 +59,8 @@ internal suspend fun fetchAudio(
             if (e is PlaybackDenied || reason.contains("429") || reason.contains("temporarily blocked", true) ||
                 reason.contains("sign in", true) || resolving && ("403" in reason || "401" in reason) ||
                 attempt == 3) throw e
-            if (!resolving && attempt == 2) usePlayer = false
+            // An address that could not be had here is left to the extractor. One that went stale is asked for once more.
+            if (resolving || attempt == 2) usePlayer = false
             kotlinx.coroutines.delay(700L * attempt)
         }
     }

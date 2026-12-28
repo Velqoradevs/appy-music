@@ -162,7 +162,7 @@ class YouTubeMusic(private val context: Context) {
         val part = File(to.path + ".part")
         try {
             val stream = fetchAudio(
-                resolve = { playerAudio(app.google.player(id), id, ceiling(quality)) },
+                resolve = { try { playerAudio(app.google.player(id), id, ceiling(quality)) } catch (_: SessionExpired) { null } },
                 extract = { extractAudio(id, quality) },
                 transfer = { download(it, part) },
             )

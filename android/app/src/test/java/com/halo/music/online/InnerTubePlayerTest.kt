@@ -50,6 +50,18 @@ class InnerTubePlayerTest {
         assertEquals(audio, fetchAudio({ null }, { audio }) {})
     }
 
+    /** What YouTube Music really answers a signed-out phone, for any song. */
+    @Test fun unplayableReplyIsLeftToTheExtractor() = runBlocking {
+        val reply = Json.parseToJsonElement("""{"playabilityStatus":{"status":"UNPLAYABLE","reason":"The page needs to be reloaded."}}""").jsonObject
+        assertEquals(audio, fetchAudio({ playerAudio(reply, id, 170) }, { audio }) {})
+    }
+
+    @Test fun failedRequestIsLeftToTheExtractor() = runBlocking {
+        var asked = 0
+        assertEquals(audio, fetchAudio({ asked++; throw IOException("YouTube Music answered 400") }, { audio }) {})
+        assertEquals(1, asked)
+    }
+
     @Test fun respectsRefusalAndRateLimit() = runBlocking {
         val denial = Json.parseToJsonElement("""{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}""").jsonObject
         assertFailsWith<PlaybackDenied> {
