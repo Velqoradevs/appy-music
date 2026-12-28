@@ -15,8 +15,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // The three properties are for trying an update out against a test server; a release leaves them alone.
-        versionCode = (findProperty("appyCode") as String?)?.toInt() ?: 18
-        versionName = findProperty("appyName") as String? ?: "1.2.0"
+        versionCode = (findProperty("appyCode") as String?)?.toInt() ?: 19
+        versionName = findProperty("appyName") as String? ?: "1.2.1"
         buildConfigField("String", "UPDATES", "\"${findProperty("appyUpdates") ?: "https://api.github.com/repos/Velqoradevs/appy-music/releases?per_page=15"}\"")
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }
