@@ -11,10 +11,14 @@ interface Look {
   /** Minutes without a touch, with music playing in the full-screen player, before Ambient Mode starts by itself. 0 is never. */
   ambientAfter: number;
   setAmbientAfter: (minutes: number) => void;
+  /** The sound around the cover, the beat and the sung words in Ambient Mode. Off, it is a still clock. */
+  ambientMotion: boolean;
+  setAmbientMotion: (on: boolean) => void;
 }
 
 const COVER_KEY = 'appy:full-cover';
 const AFTER_KEY = 'appy:ambient-after';
+const MOTION_KEY = 'appy:ambient-motion';
 const after = Number(localStorage.getItem(AFTER_KEY));
 
 export const useLook = create<Look>()((set) => ({
@@ -29,5 +33,10 @@ export const useLook = create<Look>()((set) => ({
   setAmbientAfter: (ambientAfter) => {
     localStorage.setItem(AFTER_KEY, String(ambientAfter));
     set({ ambientAfter });
+  },
+  ambientMotion: localStorage.getItem(MOTION_KEY) !== '0',
+  setAmbientMotion: (ambientMotion) => {
+    localStorage.setItem(MOTION_KEY, ambientMotion ? '1' : '0');
+    set({ ambientMotion });
   },
 }));

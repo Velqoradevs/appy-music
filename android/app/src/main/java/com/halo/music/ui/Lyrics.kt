@@ -260,7 +260,7 @@ private fun pieces(line: LyricLine, layout: androidx.compose.ui.text.TextLayoutR
  * held: all painted from that one layout, with no layer of its own for any word.
  */
 @Composable
-private fun LyricText(line: LyricLine, clock: State<Long>, style: TextStyle, singing: Boolean, glow: Boolean, fade: () -> Float) {
+internal fun LyricText(line: LyricLine, clock: State<Long>, style: TextStyle, singing: Boolean, glow: Boolean, fade: () -> Float) {
     var layout by remember(line, style) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     val parts = remember(line, layout, singing) { layout?.takeIf { singing }?.let { pieces(line, it) } }
     val measurer = androidx.compose.ui.text.rememberTextMeasurer(8)

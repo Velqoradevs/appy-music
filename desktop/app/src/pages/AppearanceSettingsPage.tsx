@@ -43,6 +43,11 @@ const AMBIENT_OPTIONS = [
   { value: '10', label: '10' },
 ];
 
+const AMBIENT_MOTION_OPTIONS = [
+  { value: 'on', label: 'Moving' },
+  { value: 'off', label: 'Still' },
+];
+
 const FULLSCREEN_THEME_OPTIONS: { value: FullScreenTheme; label: string }[] = [
   { value: 'simple', label: 'Simple' },
   { value: 'glassy', label: 'Glassy' },
@@ -207,7 +212,7 @@ export default function AppearanceSettingsPage() {
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
   const { effects, slow, setEffects } = useEasing();
-  const { fullCover, setFullCover, ambientAfter, setAmbientAfter } = useLook();
+  const { fullCover, setFullCover, ambientAfter, setAmbientAfter, ambientMotion, setAmbientMotion } = useLook();
   const fullScreenTheme = useUi((s) => s.fullScreenTheme);
   const setFullScreenTheme = useUi((s) => s.setFullScreenTheme);
   const motion = useAppleSettings((s) => s.motion);
@@ -247,9 +252,17 @@ export default function AppearanceSettingsPage() {
             <span className={settingsUi.rowIcon} aria-hidden="true"><MoonStar size={18} /></span>
             <span className={settingsUi.rowText}>
               <span>Ambient Mode</span>
-              <span className={settingsUi.rowDetail}>A quiet screen with the time, the cover and the line being sung. Opens from the moon in the full-screen player, or by itself after this many minutes.</span>
+              <span className={settingsUi.rowDetail}>A quiet screen with the time, the cover and the words being sung. Opens from the moon in the full-screen player, or by itself after this many minutes.</span>
             </span>
             <SegmentedPills label="Start Ambient Mode after" value={String(ambientAfter)} options={AMBIENT_OPTIONS} onChange={(v) => setAmbientAfter(Number(v))} />
+          </div>
+          <div className={`${settingsUi.row} gap-4`}>
+            <span className={settingsUi.rowIcon} aria-hidden="true"><MoonStar size={18} /></span>
+            <span className={settingsUi.rowText}>
+              <span>Ambient Motion</span>
+              <span className={settingsUi.rowDetail}>The sound runs around the cover, the cover moves with the bass and the words light up as they are sung. Still is lighter for a slower computer.</span>
+            </span>
+            <SegmentedPills label="Ambient Motion" value={ambientMotion ? 'on' : 'off'} options={AMBIENT_MOTION_OPTIONS} onChange={(v) => setAmbientMotion(v === 'on')} />
           </div>
         </section>
 

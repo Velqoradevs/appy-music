@@ -278,7 +278,7 @@ private fun PlayerPart(data: PageData) {
                 Toggle("Hide Volume Bar", "Leaves more room for the cover.", s.hideVolume) { v -> edit { it.copy(hideVolume = v) } }
                 Toggle("Keep Screen On", "While the player is open.", s.keepAwake) { v -> edit { it.copy(keepAwake = v) } }
                 Choice("Ambient Mode", listOf(0 to "Menu", 1 to "1 min", 2 to "2 min", 5 to "5 min", 10 to "10 min"), s.ambientAfter) { v -> edit { it.copy(ambientAfter = v) } }
-                Label("A dim clock with the cover's colours and the lyrics, for a phone on its stand. It comes up from the song's menu, or by itself once the open player has been left alone.", Type.Caption, palette.dim, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), lines = 5)
+                Label("A dim clock with the cover, the sound moving around it and the lyrics, for a phone on its stand. Ambient Motion, under Heavy Effects, keeps it still. It comes up from the song's menu, or by itself once the open player has been left alone.", Type.Caption, palette.dim, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), lines = 5)
             }
         }
     }
@@ -358,6 +358,7 @@ private fun PerformancePart(data: PageData) {
                 Toggle("Animations", "Pages slide and cards rise into place.", !s.reduceMotion) { v -> edit { it.copy(reduceMotion = !v) } }
                 Toggle("Moving Background", "The colours behind the player drift.", s.movingBackdrop) { v -> edit { it.copy(movingBackdrop = v) } }
                 Toggle("Beat Pulse", "The cover moves with the beat Automix found.", s.beatPulse) { v -> edit { it.copy(beatPulse = v) } }
+                Toggle("Ambient Motion", "In Ambient Mode the sound runs around the cover, the cover moves with the beat and the words light up as they are sung.", s.ambientMotion) { v -> edit { it.copy(ambientMotion = v) } }
                 Toggle("Mix Colours", "The next song's colours spread through the page during a mix.", s.mixAmbient) { v -> edit { it.copy(mixAmbient = v) } }
                 Toggle("Lyrics Word Fill", "Each word lights up as it is sung.", s.lyricMotion) { v -> edit { it.copy(lyricMotion = v) } }
                 Toggle("Lyrics Soft Focus", "Blurs the lines around the one being sung.", s.lyricBlur) { v -> edit { it.copy(lyricBlur = v) } }

@@ -58,6 +58,8 @@ struct Settings: Codable, Equatable {
     var fullCover = true
     /// Minutes the open player is left alone, with music on, before Ambient Mode starts by itself. 0 is never.
     var ambientAfter = 0
+    /// The sound around the cover, the beat and the sung words in Ambient Mode. Off, it is a still clock.
+    var ambientMotion: Bool?
     var wordLyrics = true
     var lyricBlur = true
     var glass = true

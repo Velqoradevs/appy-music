@@ -123,6 +123,7 @@ struct Customise: View {
                 Section {
                     Toggle("Liquid Glass Buttons", isOn: $store.settings.glass)
                     Toggle("Moving Background", isOn: $store.settings.movingBackdrop)
+                    Toggle("Ambient Motion", isOn: Binding(get: { store.settings.ambientMotion ?? true }, set: { store.settings.ambientMotion = $0 }))
                     Toggle("Word by Word Lyrics", isOn: $store.settings.wordLyrics)
                     Toggle("Blurred Lyrics", isOn: $store.settings.lyricBlur)
                     Toggle("Cover Shrinks When Paused", isOn: $store.settings.coverPulse)

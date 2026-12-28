@@ -96,6 +96,18 @@ class SongAnalyzer(private val context: Context) {
     val version: StateFlow<Int> = _version
 
     /** What is known about [song]; a blank analysis when it has not been measured. Never blocks for long. */
+    /** Listens through [song]'s file for Ambient Mode. Null when it cannot be read, or is so long that it is a mix of its own. */
+    suspend fun shapeOf(song: Song): SoundShape? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        val work = coroutineContext
+        runCatching {
+            val seconds = open(song.uri)?.use(AudioDecoder::containerDurationSeconds)?.takeIf { it in 1.0..900.0 } ?: return@runCatching null
+            val maker = SoundShape.Maker(seconds)
+            open(song.uri)?.use { source ->
+                AudioDecoder.streamRegion(source, 0.0, seconds, { work[kotlinx.coroutines.Job]?.isActive == false }, maker::add)
+            }?.let { maker.finish() }
+        }.getOrNull()
+    }
+
     fun analysisFor(song: Song): TrackAnalysis {
         results[song.key]?.let { return it }
         if (restored.add(song.key)) {

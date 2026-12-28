@@ -214,6 +214,8 @@ data class Settings(
     val hideRecordings: Boolean = true,
     /** Minutes the open player is left alone before Ambient Mode comes up. 0 leaves it to the menu. */
     val ambientAfter: Int = 0,
+    /** The sound around the cover, the beat and the sung words in Ambient Mode. Off, it is a still clock. */
+    val ambientMotion: Boolean = true,
     /** Gain in dB at 60, 230, 910, 3600 and 14000 Hz. */
     val bands: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
     // Stable keys, independent of the order or wording of the controls.
@@ -221,7 +223,7 @@ data class Settings(
     val songsDescending: Boolean = false,
 ) {
     /** Every effect that costs a slow phone something is on. */
-    val allEffects get() = glassMode != 2 && blurEdges && !reduceMotion && movingBackdrop && beatPulse && mixAmbient && lyricMotion && lyricBlur && marquee && onlineCanvas && !smallCovers
+    val allEffects get() = glassMode != 2 && blurEdges && !reduceMotion && movingBackdrop && beatPulse && mixAmbient && lyricMotion && lyricBlur && marquee && onlineCanvas && ambientMotion && !smallCovers
 
     /** Nothing leaves the phone, and nothing is asked of the network. */
     val localOnly get() = !online
@@ -238,25 +240,26 @@ data class Settings(
         movingBackdrop = movingBackdrop && level < 2,
         mixAmbient = mixAmbient && level < 2,
         beatPulse = beatPulse && level < 3,
+        ambientMotion = ambientMotion && level < 3,
         marquee = marquee && level < 3,
         onlineCanvas = onlineCanvas && level < 3,
         glassMode = if (level >= 3 && glassMode == 0 && !keepGlass) 3 else glassMode,
     )
 
     /** What is drawn while the phone is warm. The choices themselves stay. */
-    fun cooled() = copy(movingBackdrop = false, beatPulse = false, mixAmbient = false, highRefresh = false)
+    fun cooled() = copy(movingBackdrop = false, beatPulse = false, mixAmbient = false, ambientMotion = false, highRefresh = false)
 
     /** Switching glass on brings back the bar that is made of it, or little would seem to change. Off, that same bar turns solid. */
     fun withGlass(on: Boolean) = copy(glassMode = if (!on) 2 else if (glassMode == 2) 0 else glassMode, dock = if (on && (dock == 1 || dock == 3)) 0 else dock)
 
     fun withEffects(on: Boolean) = withGlass(on).copy(
         blurEdges = on, reduceMotion = !on, movingBackdrop = on, beatPulse = on,
-        mixAmbient = on, lyricMotion = on, lyricBlur = on, marquee = on, onlineCanvas = on, smallCovers = !on,
+        mixAmbient = on, lyricMotion = on, lyricBlur = on, marquee = on, onlineCanvas = on, ambientMotion = on, smallCovers = !on,
     )
 
     /** The old Performance Mode as the single switches it stood for, so each one shows what it really does. */
     fun untangled() = if (!performance) this else copy(
-        performance = false, glassMode = glassMode.coerceAtLeast(1), blurEdges = false, reduceMotion = true, movingBackdrop = false, beatPulse = false, mixAmbient = false, lyricMotion = false, lyricBlur = false,
+        performance = false, glassMode = glassMode.coerceAtLeast(1), blurEdges = false, reduceMotion = true, movingBackdrop = false, beatPulse = false, mixAmbient = false, lyricMotion = false, lyricBlur = false, ambientMotion = false,
     )
 }
 

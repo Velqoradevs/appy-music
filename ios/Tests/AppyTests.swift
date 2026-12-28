@@ -407,4 +407,36 @@ private typealias Song = AppyMusic.Song
         XCTAssertEqual(three.text, "Stay (with me)")
         XCTAssertTrue(three.behind.isEmpty)
     }
+
+    func testSoundShape() throws {
+        // Silence, but for 80 ms of 60 Hz at every whole second.
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1)!
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 48_000)!
+        buffer.frameLength = 48_000
+        for i in 0..<48_000 { buffer.floatChannelData![0][i] = i % 8_000 < 640 ? Float(sin(2 * Double.pi * 60 * Double(i) / 8_000)) * 0.3 : 0 }
+        try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
+        let shape = try XCTUnwrap(SoundShape.of(url))
+        for second in 1...5 {
+            let at = Double(second)
+            XCTAssertGreaterThan(shape.level(at + 0.05), 0.6)
+            XCTAssertGreaterThan(shape.kick(at + 0.05), 0.6)
+            XCTAssertLessThan(shape.level(at + 0.5), 0.05)
+            XCTAssertLessThan(shape.kick(at + 0.6), 0.05)
+        }
+        XCTAssertEqual(shape.level(-1), 0)
+        XCTAssertEqual(shape.level(99), 0)
+    }
+
+    func testBarsGoEvenlyRoundTheCover() {
+        let spots = (0..<92).map { edgeSpot((Double($0) + 0.5) / 92, side: 250, corner: 18, gap: 12) }
+        for i in 0..<92 {
+            let a = spots[i], b = spots[(i + 1) % 92], m = spots[91 - i]
+            XCTAssertEqual(hypot(a.out.dx, a.out.dy), 1, accuracy: 1e-6)
+            XCTAssertTrue((9...12.5).contains(hypot(a.at.x - b.at.x, a.at.y - b.at.y)))
+            XCTAssertEqual(a.at.x + m.at.x, 250, accuracy: 0.01)
+            XCTAssertEqual(a.at.y, m.at.y, accuracy: 0.01)
+        }
+    }
 }

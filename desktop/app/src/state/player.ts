@@ -653,6 +653,20 @@ export async function karaokeRoute() {
   return { ctx: g.ctx, deck: g.decks[active]!, audio: decks[active]!.audio };
 }
 
+/**
+ * The live sound, for Ambient Mode to draw; [release] unplugs it. Null where the sound isn't this page's
+ * to read: played on another device, straight to a DAC, or not playing.
+ */
+export async function listenIn(): Promise<{ node: AnalyserNode; release: () => void } | null> {
+  if (remote() || usePlayer.getState().status !== 'playing' || decks?.[active]?.engine.isExclusiveActive()) return null;
+  const g = await ensureAutomix();
+  if (!g) return null;
+  void g.ctx.resume();
+  const node = new AnalyserNode(g.ctx, { fftSize: 2048, smoothingTimeConstant: 0.5 });
+  g.master.connect(node);
+  return { node, release: () => g.master.disconnect(node) };
+}
+
 // Karaoke's session (playback/karaoke) loads the first time it is turned on.
 let stopKaraoke: (() => void) | null = null;
 /** The song Karaoke was switched on for: it is a choice for one song, as on the phone. */
