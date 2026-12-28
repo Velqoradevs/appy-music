@@ -146,6 +146,10 @@ class GoogleAccount(private val secure: SecureStore, private val youtube: YouTub
 
     // ---- Requests ----
 
+    internal fun player(videoId: String): JsonObject = post("player") {
+        put("videoId", videoId)
+    }
+
     private fun browse(id: String) = post("browse") { put("browseId", id) }
 
     private fun post(path: String, body: JsonObjectBuilder.() -> Unit): JsonObject {
@@ -172,7 +176,9 @@ class GoogleAccount(private val secure: SecureStore, private val youtube: YouTub
         s?.pageId?.let { c.setRequestProperty("X-Goog-PageId", it) }
         visitorId?.let { c.setRequestProperty("X-Goog-Visitor-Id", it) }
         c.outputStream.use { it.write(payload.toString().encodeToByteArray()) }
-        if (c.responseCode == 401 || c.responseCode == 403) throw IOException(if (s != null) "YouTube Music asked you to sign in again" else "YouTube Music is busy. Try again in a minute.")
+        if (c.responseCode == 401 || c.responseCode == 403) {
+            throw IOException(if (s != null) "YouTube Music asked you to sign in again" else "YouTube Music refused the request (HTTP ${c.responseCode})")
+        }
         if (c.responseCode != 200) throw IOException("YouTube Music answered ${c.responseCode}")
         return json.parseToJsonElement(c.inputStream.use { it.readBytes().decodeToString() }).jsonObject.also {
             // A visitor keeps the name it was given, so one page carries on from the last.

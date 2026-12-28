@@ -5,6 +5,7 @@ import android.util.Log
 import com.halo.music.HaloApp
 import com.halo.music.library.Song
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -146,30 +147,38 @@ class YouTubeMusic(private val context: Context) {
 
     /** Downloads [song] at [quality] into [to], which appears only when it is whole. */
     private suspend fun save(song: Song, quality: Int, to: File) {
-            val id = song.remoteId!!
-            val sources = HaloApp.get().sources
-            if (Sources.isSource(id)) return note(song, to.name, sources.download(id, quality, to))
-            if (quality == 3) sources.match(song)?.let { better ->
-                runCatching { note(song, to.name, sources.download(better.remoteId!!, 3, to)) }
-                    .onSuccess { return }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; Log.w("YouTubeMusic", "No lossless ${song.title}: ${it.message}") }
+        val id = song.remoteId!!
+        val app = HaloApp.get()
+        val sources = app.sources
+        if (Sources.isSource(id)) return note(song, to.name, sources.download(id, quality, to))
+        if (quality == 3) sources.match(song)?.let { better ->
+            try {
+                return note(song, to.name, sources.download(better.remoteId!!, 3, to))
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w("YouTubeMusic", "No lossless source for ${song.title}")
             }
-            var tries = 0
-            while (true) try {
-            val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
-            val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-            val stream = withinRate(streams, ceiling(quality)) { it.averageBitrate }
-                ?: throw IOException("No audio stream for $id")
-            val part = File(to.path + ".part")
-            download(stream.content, part)
+        }
+        val part = File(to.path + ".part")
+        try {
+            val stream = fetchAudio(
+                resolve = { playerAudio(app.google.player(id), id, ceiling(quality)) },
+                extract = { extractAudio(id, quality) },
+                transfer = { download(it, part) },
+            )
             if (!part.renameTo(to)) throw IOException("Could not save $id")
-            rates.edit().putInt(id, stream.averageBitrate).apply()
-            Log.i("YouTubeMusic", "${song.title}: ${stream.averageBitrate} kbps ${stream.format?.name}")
-            return
-            } catch (e: IOException) {
-                // YouTube sometimes refuses an address it has just handed out. A fresh one usually works.
-                if (++tries >= 3 || e.message?.contains("429") == true || e.message?.contains("temporarily blocked", true) == true) throw e
-                kotlinx.coroutines.delay(700L * tries)
-            }
+            rates.edit().putInt(id, stream.kbps).apply()
+        } finally {
+            if (part.exists()) part.delete()
+        }
+    }
+
+    private fun extractAudio(id: String, quality: Int): AudioAddress {
+        val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+        val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        val stream = withinRate(streams, ceiling(quality)) { it.averageBitrate }
+            ?: throw IOException("No audio stream for $id")
+        return AudioAddress(stream.content, stream.averageBitrate)
     }
 
     private fun note(song: Song, name: String, got: Delivered) {
@@ -179,23 +188,35 @@ class YouTubeMusic(private val context: Context) {
     }
 
     /** In ranges: YouTube slows a request for the whole file to about playing speed. */
-    private fun download(url: String, to: File) {
+    private suspend fun download(stream: AudioAddress, to: File) {
         to.outputStream().use { out ->
             var at = 0L
-            while (true) {
-                val connection = URL(url).openConnection() as HttpURLConnection
-                connection.connectTimeout = 15_000
-                connection.readTimeout = 20_000
-                connection.setRequestProperty("User-Agent", USER_AGENT)
-                connection.setRequestProperty("Range", "bytes=$at-${at + CHUNK - 1}")
-                val code = connection.responseCode
-                if (code == 416) break
-                if (code !in 200..206) throw IOException("HTTP $code")
-                val got = connection.inputStream.use { it.copyTo(out) }
-                at += got
-                val total = connection.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
-                if (code == 200 || got == 0L || total != null && at >= total) break
+            var total = stream.bytes
+            while (total == null || at < total) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val connection = URL(stream.url).openConnection() as HttpURLConnection
+                try {
+                    connection.connectTimeout = 15_000
+                    connection.readTimeout = 20_000
+                    connection.setRequestProperty("User-Agent", USER_AGENT)
+                    connection.setRequestProperty("Range", "bytes=$at-${at + CHUNK - 1}")
+                    val code = connection.responseCode
+                    if (code == 416 && at > 0 && total == null) break
+                    if (code != 200 && code != 206) throw IOException("HTTP $code")
+                    if (code == 200 && at > 0) throw IOException("Server ignored audio range")
+                    val range = connection.getHeaderField("Content-Range")
+                    val offset = range?.substringAfter("bytes ")?.substringBefore('-')?.toLongOrNull()
+                    if (offset != null && offset != at) throw IOException("Unexpected audio range")
+                    total = total ?: range?.substringAfter('/')?.toLongOrNull()
+                    val got = connection.inputStream.use { it.copyTo(out) }
+                    if (got == 0L) throw IOException("Empty audio response")
+                    at += got
+                    if (code == 200) break
+                } finally {
+                    connection.disconnect()
+                }
             }
+            if (at == 0L || total != null && at != total) throw IOException("Incomplete audio")
         }
     }
 
