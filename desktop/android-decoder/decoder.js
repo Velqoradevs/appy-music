@@ -1,5 +1,5 @@
-// Reads YouTube's player with the same library the desktop app uses, on a page of the Android app's own.
-// Built by build.mjs into android/app/src/main/assets/decoder.js.
+// Reads YouTube's player with the same library the desktop app uses, inside the phone apps.
+// Built by build.mjs into android/app/src/main/assets and ios/shared/assets.
 import { Platform } from '../app/node_modules/youtubei.js/dist/src/utils/index.js';
 import Player from '../app/node_modules/youtubei.js/dist/src/core/Player.js';
 
@@ -31,4 +31,14 @@ globalThis.load = (id, name) =>
   });
 
 /** The plain address of a format, whether it came with one or with a ciphered one. */
-globalThis.address = (id, url, cipher) => told(id, () => player.decipher(url || undefined, cipher || undefined));
+globalThis.address = (id, url, cipher) => told(id, async () => player.decipher(url || undefined, cipher || undefined));
+
+/** What was read of the player, to be kept: reading it again takes a phone seconds. */
+globalThis.keep = (id) => told(id, async () => JSON.stringify([player.player_id, player.signature_timestamp, { output: player.data.output }]));
+
+/** Takes in what `keep` gave. Answers as `load` does. */
+globalThis.restore = (id, kept) =>
+  told(id, async () => {
+    player = new Player(...JSON.parse(kept));
+    return player.signature_timestamp;
+  });

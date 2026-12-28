@@ -75,7 +75,8 @@ final class TourTests: XCTestCase {
         field.tap()
         app.buttons["Clear text"].firstMatch.tap()
         field.typeText("harbour lights\n")
-        let song = app.buttons.containing(.staticText, identifier: "Harbour Lights").firstMatch
+        // YouTube has songs of that name too. This one is by the server's own band.
+        let song = app.buttons.containing(.staticText, identifier: "Test Band").firstMatch
         XCTAssertTrue(song.waitForExistence(timeout: 60), "the music server found nothing")
         shot("09-lossless")
         song.tap()
@@ -141,8 +142,10 @@ final class TourTests: XCTestCase {
         shot("13-settings")
         for name in ["Playback and Automix", "Sound and Equaliser", "DAC and Output", "Appearance", "Performance", "Lossless Sources", "Streaming and Storage", "Updates", "Your Listening", "Backup and Restore", "App Icon"] {
             let button = app.buttons[name].firstMatch
-            for _ in 0..<4 where !button.isHittable {
-                if name == "App Icon" { app.swipeDown() } else { app.swipeUp() }
+            // Under the title a row still counts as within reach, but the title takes the tap.
+            let title = app.navigationBars["Settings"].firstMatch
+            for _ in 0..<5 where !button.isHittable || button.frame.minY < title.frame.maxY + 8 {
+                if name == "App Icon" || button.exists && button.frame.minY < title.frame.maxY + 8 { app.swipeDown() } else { app.swipeUp() }
             }
             XCTAssertTrue(button.waitForExistence(timeout: 15), "Missing setting: \(name)")
             button.tap()

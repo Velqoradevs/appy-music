@@ -128,7 +128,7 @@ enum MusicSources {
     }
 }
 
-/// YouTube Music's own search and radio, and YouTubeKit for the sound.
+/// YouTube Music's own search, radio and sound, with YouTubeKit for the sound it does not give.
 enum YouTubeMusic {
     /// `mine` asks as the listener, and only then is their session sent.
     private static func ask(_ path: String, _ body: JSON, mine: Bool = false) async throws -> JSON {
@@ -332,9 +332,30 @@ enum YouTubeMusic {
         }
     }
 
-    /// AAC, the kind an iPhone plays by itself.
-    static func address(_ song: Song, light: Bool) async throws -> URL {
+    /// As YouTube Music's own page asks, as the listener where they are signed in: some networks are turned away without it.
+    /// Nil when YouTube offers nothing this way, and YouTubeKit has its say.
+    private static func direct(_ id: String, light: Bool) async throws -> URL? {
+        let stamp = try await PlayerDecoder.shared.timestamp()
+        let body: JSON = ["videoId": id, "contentCheckOk": true, "racyCheckOk": true, "playbackContext": ["contentPlaybackContext": ["signatureTimestamp": stamp]]]
+        var offer: AudioOffer?
+        if GoogleSession.current.withLock({ $0 != nil }) { offer = AudioOffer.pick((try? await ask("player", body, mine: true)) ?? [:], id, light: light) }
+        // A sign-in that has run out does not keep a song from playing.
+        if offer == nil { offer = AudioOffer.pick(try await ask("player", body), id, light: light) }
+        guard let offer else { return nil }
+        guard let cipher = offer.cipher else { return URL(string: offer.url) }
+        let plain = try await PlayerDecoder.shared.address(cipher)
+        return AudioOffer.isAudioHost(plain) ? URL(string: plain) : nil
+    }
+
+    /// AAC, the kind an iPhone plays by itself. `other` leaves out the first way, whose address was refused.
+    static func address(_ song: Song, light: Bool, other: Bool = false) async throws -> URL {
         try Web.check()
+        if !other {
+            do { if let url = try await direct(song.rest, light: light) { return url } } catch {
+                try Task.checkCancellation()
+                log.warning("Direct sound: \(error.localizedDescription, privacy: .public)")
+            }
+        }
         func ask() async throws -> [YouTubeKit.Stream] { try await YouTube(videoID: song.rest, methods: [.local]).streams.filterAudioOnly().filter { $0.fileExtension == .m4a } }
         var streams: [YouTubeKit.Stream] = []
         do { streams = try await ask() } catch {
@@ -375,6 +396,8 @@ enum YouTubeMusic {
         let old = (store.data.liked + store.data.recent + store.data.playlists.flatMap(\.songs)).filter { !$0.isLocal && seen.insert($0.id).inserted && Fetcher.inside(Folders.kept, $0) != nil }
         if !old.isEmpty { store.data.kept += old }
         if !store.data.coming.isEmpty, store.settings.online { run() }
+        // A new player of YouTube's takes seconds to read, better now than when a song is asked for.
+        if store.settings.online { Task.detached(priority: .utility) { _ = try? await PlayerDecoder.shared.timestamp() } }
     }
 
     /// Keeps all of `songs`, one after another, on beyond the page that asked.
@@ -508,7 +531,7 @@ enum YouTubeMusic {
             }
             if !upgraded {
                 for attempt in 0..<3 {
-                    do { try await ranged(YouTubeMusic.address(song, light: light), to: part); break } catch {
+                    do { try await ranged(YouTubeMusic.address(song, light: light, other: attempt == 2), to: part); break } catch {
                         // YouTube sometimes refuses an address it has just handed out. A fresh one usually works.
                         if attempt == 2 { throw error }
                         try await Task.sleep(for: .milliseconds(700 * (attempt + 1)))
@@ -560,6 +583,7 @@ enum YouTubeMusic {
             let (data, answer) = try await Web.session.data(for: request)
             guard let http = answer as? HTTPURLResponse else { throw Failure("No answer") }
             if http.statusCode == 416 { break }
+            if http.statusCode == 403 { PlayerDecoder.shared.stale() }
             guard (200...206).contains(http.statusCode) else { throw Failure("YouTube answered \(http.statusCode)") }
             try out.write(contentsOf: data)
             at += data.count

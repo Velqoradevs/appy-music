@@ -273,7 +273,8 @@ struct SearchPage: View {
                 try Task.checkCancellation()
                 let personal = await own
                 if primary == nil && more.isEmpty && personal.isEmpty { throw Failure("Search unavailable") }
-                songs = (primary ?? []) + personal
+                // The listener's own come first: they are few, often lossless, and would be lost under YouTube's.
+                songs = personal + (primary ?? [])
                 var keys = Set(songs.map { recordingKey($0.title,$0.artist) })
                 catalogue = more.filter { keys.insert(recordingKey($0.title,$0.artist)).inserted }
             }

@@ -470,4 +470,49 @@ private typealias Song = AppyMusic.Song
         XCTAssertEqual(ids(.album), "321")
         XCTAssertEqual(ids(.album, true), "132")
     }
+
+    func testAudioOffers() {
+        func answer(_ formats: [JSON], status: String = "OK") -> JSON { ["playabilityStatus": ["status": status], "videoDetails": ["videoId": "sample00001"], "streamingData": ["adaptiveFormats": formats]] }
+        let cipher = "s=abc&sp=sig&url=https%3A%2F%2Frr1.googlevideo.com%2Fvideoplayback%3Fn%3D1%26c%3DWEB_REMIX"
+        let formats: [JSON] = [["mimeType": "audio/webm; codecs=opus", "averageBitrate": 160_000, "url": "https://rr1.googlevideo.com/opus"],
+                               ["mimeType": "audio/mp4; codecs=mp4a", "averageBitrate": 129_000, "signatureCipher": cipher],
+                               ["mimeType": "audio/mp4; codecs=mp4a", "averageBitrate": 48_000, "url": "https://rr1.googlevideo.com/light"],
+                               ["mimeType": "audio/mp4; codecs=mp4a", "averageBitrate": 256_000, "url": "https://googlevideo.com.example/no"]]
+        XCTAssertEqual(AudioOffer.pick(answer(formats), "sample00001", light: false), AudioOffer(url: "https://rr1.googlevideo.com/videoplayback?n=1&c=WEB_REMIX", cipher: cipher, rate: 129_000))
+        XCTAssertEqual(AudioOffer.pick(answer(formats), "sample00001", light: true)?.url, "https://rr1.googlevideo.com/light")
+        XCTAssertNil(AudioOffer.pick(answer(formats), "another0001", light: false))
+        XCTAssertNil(AudioOffer.pick(answer(formats, status: "UNPLAYABLE"), "sample00001", light: false))
+        XCTAssertNil(AudioOffer.pick([:], "sample00001", light: false))
+        for bad in ["http://rr1.googlevideo.com/a", "https://a:b@rr1.googlevideo.com/a", "https://evilgooglevideo.com/a"] { XCTAssertFalse(AudioOffer.isAudioHost(bad), bad) }
+    }
+
+    /// YouTube's player of the day, read on the phone's own engine, and an address made with it.
+    func testReadsThePlayer() async throws {
+        XCTAssertEqual(PlayerDecoder.name(in: #"scriptUrl = 'https:\/\/www.youtube.com\/s\/player\/4c4e7363\/www-widgetapi.vflset'"#), "4c4e7363")
+        XCTAssertNil(PlayerDecoder.name(in: "nothing here"))
+        let decoder = PlayerDecoder()
+        for old in (try? FileManager.default.contentsOfDirectory(at: Folders.support, includingPropertiesForKeys: nil)) ?? [] where old.lastPathComponent.hasPrefix("player-") { try? FileManager.default.removeItem(at: old) }
+        let began = Date.now
+        let stamp = try await decoder.timestamp()
+        print("APPY player read in \(Date.now.timeIntervalSince(began)) s, timestamp \(stamp)")
+        XCTAssertGreaterThan(stamp, 20_000)
+        let letters = String("AOq0QJ8wRAIgabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrst")
+        let cipher = "s=\(letters)&sp=sig&url=https%3A%2F%2Frr1.googlevideo.com%2Fvideoplayback%3Fn%3DAbCdEfGhIjKlMnOp%26c%3DWEB_REMIX"
+        let made = try await decoder.address(cipher)
+        let parts = URLComponents(string: made)?.queryItems ?? []
+        let sig = parts.first { $0.name == "sig" }?.value ?? "", n = parts.first { $0.name == "n" }?.value ?? ""
+        XCTAssertTrue(AudioOffer.isAudioHost(made), made)
+        XCTAssertGreaterThan(sig.count, 60)
+        XCTAssertNotEqual(sig, letters)
+        XCTAssertFalse(n.isEmpty)
+        XCTAssertNotEqual(n, "AbCdEfGhIjKlMnOp")
+        // A second one starts from what the first one kept.
+        let again = PlayerDecoder(), second = Date.now
+        let same = try await again.timestamp()
+        XCTAssertEqual(same, stamp)
+        XCTAssertLessThan(Date.now.timeIntervalSince(second), 5)
+        let twice = try await again.address(cipher)
+        XCTAssertEqual(URLComponents(string: twice)?.queryItems?.first { $0.name == "sig" }?.value, sig)
+        do { _ = try await again.address("nonsense"); XCTFail("made an address of nonsense") } catch {}
+    }
 }

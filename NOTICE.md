@@ -26,6 +26,7 @@ Appy Music is free software under the GNU General Public License v3.0. See [LICE
 | Part | From | Licence |
 |---|---|---|
 | YouTube Music sound | [YouTubeKit](https://github.com/alexeichhorn/YouTubeKit), Alexander Eichhorn | MIT |
+| Reading YouTube's player | [YouTube.js](https://github.com/LuanRT/YouTube.js), LuanRT | MIT |
 | Running the beat and vocal models | [ONNX Runtime](https://github.com/microsoft/onnxruntime), Microsoft | MIT |
 
 Parts under the AGPL-3.0 are combined with GPL-3.0 code as section 13 of both licences allows, and stay under the AGPL-3.0.
