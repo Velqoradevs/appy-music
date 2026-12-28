@@ -12,7 +12,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Appy Music", "url": "https://velqoradevs.github.io/appy-music/", "image": "https://velqoradevs.github.io/appy-music/social-preview.png", "screenshot": "https://velqoradevs.github.io/appy-music/android-player.png", "description": "Appy Music is a free, open source music player that beat-matches one song into the next. Plays your files, YouTube Music and your own FLAC on Android, iPhone, Windows, macOS and Linux.", "applicationCategory": "MultimediaApplication", "operatingSystem": "Android 10+, Android TV, iOS 18+, Windows 10+, macOS, Linux", "softwareVersion": "1.2.1", "downloadUrl": "https://github.com/Velqoradevs/appy-music/releases/latest", "license": "https://www.gnu.org/licenses/gpl-3.0.html", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@context": "https://schema.org", "@type": "WebSite", "name": "Appy Music", "url": "https://velqoradevs.github.io/appy-music/"}]</script>
 <link rel="preload" href="site/archivo.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="site/style.css?v=3">
+<link rel="stylesheet" href="site/style.css?v=4">
 <script>document.documentElement.classList.add('js');try{var t=localStorage.getItem('appy-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -66,9 +66,9 @@
 <div class="slide"><figure><img src="android-player.webp" width="540" height="1069" loading="lazy" draggable="false" alt="Appy Music on Android: the player with a cover that fills the screen"><figcaption>The player, on Android</figcaption></figure></div>
 <div class="slide"><figure><img src="iphone-player.webp" width="540" height="1174" loading="lazy" draggable="false" alt="Appy Music on iPhone: the player"><figcaption>The player, on iPhone</figcaption></figure></div>
 <div class="slide"><figure><img src="android-home.webp" width="540" height="1069" loading="lazy" draggable="false" alt="Appy Music on Android: the home page under a liquid glass bar"><figcaption>Home</figcaption></figure></div>
-<div class="slide"><figure><img src="android-lyrics.webp" width="540" height="1069" loading="lazy" draggable="false" alt="Appy Music on Android: lyrics lighting up word by word"><figcaption>Lyrics, word by word</figcaption></figure></div>
+<div class="slide"><figure><video src="android-lyrics.mp4" poster="android-lyrics.webp" width="540" height="1068" muted loop playsinline preload="none" aria-label="Appy Music on Android: lyrics lighting up word by word"></video><figcaption>Lyrics, word by word</figcaption></figure></div>
 <div class="slide"><figure><img src="iphone-home.webp" width="540" height="1174" loading="lazy" draggable="false" alt="Appy Music on iPhone: the home page"><figcaption>Home, on iPhone</figcaption></figure></div>
-<div class="slide"><figure><img src="android-ambient.webp" width="540" height="1069" loading="lazy" draggable="false" alt="Appy Music on Android: Ambient Mode, with the sound moving around the cover and the words being sung"><figcaption>Ambient Mode, moving with the song</figcaption></figure></div>
+<div class="slide"><figure><video src="android-ambient.mp4" poster="android-ambient.webp" width="540" height="1068" muted loop playsinline preload="none" aria-label="Appy Music on Android: Ambient Mode, with the sound moving around the cover and the words being sung"></video><figcaption>Ambient Mode, moving with the song</figcaption></figure></div>
 <div class="slide"><figure><img src="android-search.webp" width="540" height="1069" loading="lazy" draggable="false" alt="Appy Music on Android: one search for everything"><figcaption>One search for everything</figcaption></figure></div>
 <div class="slide"><figure><img src="android-downloads.webp" width="540" height="1069" loading="lazy" draggable="false" alt="Appy Music on Android: downloads that play with no internet"><figcaption>Downloads</figcaption></figure></div>
 <div class="slide"><figure><img src="android-settings.webp" width="540" height="1069" loading="lazy" draggable="false" alt="Appy Music on Android: settings in short pages"><figcaption>Settings</figcaption></figure></div>
@@ -83,7 +83,7 @@
 
 <section class="desk" id="desktop">
 <div class="head"><h2 data-split="letters">On your computer and TV</h2><div class="seg"><button type="button" aria-pressed="true">Windows</button><button type="button" aria-pressed="false">macOS</button><button type="button" aria-pressed="false">Linux</button><button type="button" aria-pressed="false">Android TV</button></div></div>
-<div class="stage"><div class="shot"><img src="windows-ambient.webp" width="1280" height="800" loading="lazy" alt="Appy Music on Windows: Ambient Mode, with the sound moving around the cover"><img src="mac-player.webp" width="1280" height="846" loading="lazy" hidden alt="Appy Music on a Mac"><img src="linux-home.webp" width="1280" height="823" loading="lazy" hidden alt="Appy Music on Linux"><img src="tv-stage.webp" width="1280" height="820" loading="lazy" hidden alt="Appy Music on Android TV"></div></div>
+<div class="stage"><div class="shot"><video src="windows-ambient.mp4" poster="windows-ambient.webp" width="1280" height="800" muted loop playsinline preload="none" aria-label="Appy Music on Windows: Ambient Mode, with the sound moving around the cover"></video><img src="mac-player.webp" width="1280" height="846" loading="lazy" hidden alt="Appy Music on a Mac"><img src="linux-home.webp" width="1280" height="823" loading="lazy" hidden alt="Appy Music on Linux"><video src="tv-ambient.mp4" poster="tv-ambient.webp" width="1280" height="720" muted loop playsinline preload="none" hidden class="tv" aria-label="Appy Music on Android TV: Ambient Mode, with the sound moving around the cover"></video></div></div>
 </section>
 
 <section class="dl" id="download">
@@ -122,6 +122,6 @@
 </footer>
 <dialog aria-labelledby="dt"><h2 id="dt"></h2><p></p><img src="site/qr.svg" width="172" height="172" alt="QR code that opens the Android download on your phone" loading="lazy" hidden><div class="row"><a class="btn main" id="go" data-os="android" href="#" hidden></a><button class="btn" id="copy" type="button" hidden>Copy link</button><button class="btn" id="shut" type="button">Close</button></div></dialog>
 <canvas id="trail" aria-hidden="true"></canvas><div id="blob" aria-hidden="true"><i></i><b></b></div>
-<script src="site/gsap.min.js" defer></script><script src="site/ScrollTrigger.min.js" defer></script><script src="site/smooothy.min.js" defer></script><script src="site/mix.js?v=2" defer></script><script src="site/app.js?v=4" defer></script>
+<script src="site/gsap.min.js" defer></script><script src="site/ScrollTrigger.min.js" defer></script><script src="site/smooothy.min.js" defer></script><script src="site/mix.js?v=2" defer></script><script src="site/app.js?v=5" defer></script>
 </body>
 </html>

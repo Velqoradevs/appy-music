@@ -323,13 +323,15 @@ $$('[data-split]').forEach(h => {
 (() => {
   const el = $('.slider'); if (calm || !window.Smooothy) return;
   const Core = window.Smooothy.default || window.Smooothy; el.classList.add('on');
-  [...el.children].forEach(c => { const k = c.cloneNode(true); k.setAttribute('aria-hidden', 'true'); $('img', k).loading = 'eager'; el.append(k); });
+  [...el.children].forEach(c => { const k = c.cloneNode(true); k.setAttribute('aria-hidden', 'true'); $$('img', k).forEach(i => i.loading = 'eager'); el.append(k); });
   try { const s = new Core(el, { infinite: true, snap: true }); const figs = $$('figure', el); let old = 0;
     whileSeen(el, () => { s.update(); const v = clamp((s.current - old) * 60, -9, 9); old = s.current; figs.forEach(f => f.style.transform = `skewX(${v * .5}deg) rotate(${v * .3}deg)`); });
     el.tabIndex = 0; el.addEventListener('keydown', e => { if (e.key === 'ArrowRight') s.goToNext(); if (e.key === 'ArrowLeft') s.goToPrev(); });
   } catch { el.classList.remove('on'); }
 })();
-$$('.desk .seg button').forEach((b, i) => b.onclick = () => { $$('.desk .seg button').forEach(o => o.setAttribute('aria-pressed', o === b)); $$('.shot img').forEach((m, j) => m.hidden = i !== j); });
+$$('.desk .seg button').forEach((b, i) => b.onclick = () => { $$('.desk .seg button').forEach(o => o.setAttribute('aria-pressed', o === b)); $$('.shot > *').forEach((m, j) => m.hidden = i !== j); });
+/* Loops move only while they are looked at, and not at all for those who asked for less motion. */
+if (!calm) { const seen = new IntersectionObserver(list => list.forEach(e => e.isIntersecting ? e.target.play().catch(() => {}) : e.target.pause()), { threshold: .2 }); $$('.slide video, .shot video').forEach(v => seen.observe(v)); }
 
 /* ---------- Downloads that always answer the click ---------- */
 (() => {

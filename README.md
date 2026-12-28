@@ -16,15 +16,15 @@
 ### Android
 
 <table align="center">
-<tr><td align="center"><img src="docs/android-player.png" alt="The player" width="250"><br>The player</td><td align="center"><img src="docs/android-home.png" alt="Home" width="250"><br>Home</td><td align="center"><img src="docs/android-lyrics.png" alt="Lyrics, word by word" width="250"><br>Lyrics, word by word</td></tr>
-<tr><td align="center"><img src="docs/android-ambient.png" alt="Ambient Mode, moving with the song" width="250"><br>Ambient Mode, moving with the song</td><td align="center"><img src="docs/android-search.png" alt="One search for everything" width="250"><br>One search for everything</td><td align="center"><img src="docs/android-settings.png" alt="Settings" width="250"><br>Settings</td></tr>
+<tr><td align="center"><img src="docs/android-player.png" alt="The player" width="250"><br>The player</td><td align="center"><img src="docs/android-home.png" alt="Home" width="250"><br>Home</td><td align="center"><img src="docs/android-lyrics.gif" alt="Lyrics, word by word" width="250"><br>Lyrics, word by word</td></tr>
+<tr><td align="center"><img src="docs/android-ambient.gif" alt="Ambient Mode, moving with the song" width="250"><br>Ambient Mode, moving with the song</td><td align="center"><img src="docs/android-search.png" alt="One search for everything" width="250"><br>One search for everything</td><td align="center"><img src="docs/android-settings.png" alt="Settings" width="250"><br>Settings</td></tr>
 </table>
 
 ### Android TV
 
 <table align="center">
 <tr><td align="center"><img src="docs/tv-home.png" alt="Home, with a remote" width="420"><br>Home, with a remote</td><td align="center"><img src="docs/tv-player.png" alt="The player and lyrics" width="420"><br>The player and lyrics</td></tr>
-<tr><td align="center" colspan="2"><img src="docs/tv-ambient.png" alt="Ambient Mode on a TV" width="560"><br>Ambient Mode</td></tr>
+<tr><td align="center" colspan="2"><img src="docs/tv-ambient.gif" alt="Ambient Mode on a TV" width="560"><br>Ambient Mode</td></tr>
 </table>
 
 ### iPhone
@@ -38,7 +38,8 @@
 
 <table align="center">
 <tr><td align="center"><img src="docs/windows-player.png" alt="A full cover that melts into its colours" width="420"><br>A full cover that melts into its colours</td><td align="center"><img src="docs/windows-home.png" alt="Home, under liquid glass" width="420"><br>Home, under liquid glass</td></tr>
-<tr><td align="center"><img src="docs/windows-ambient.png" alt="Ambient Mode, in the colours of the cover" width="420"><br>Ambient Mode, in the colours of the cover</td><td align="center"><img src="docs/windows-menu.png" alt="Mix into the next song now" width="420"><br>Mix into the next song now</td></tr>
+<tr><td align="center"><img src="docs/windows-ambient.gif" alt="Ambient Mode, in the colours of the cover" width="420"><br>Ambient Mode, in the colours of the cover</td><td align="center"><img src="docs/windows-menu.png" alt="Everything about a song in one menu" width="420"><br>Everything about a song in one menu</td></tr>
+<tr><td align="center" colspan="2"><img src="docs/windows-search.png" alt="One search for everything" width="560"><br>One search for everything</td></tr>
 </table>
 
 ### macOS

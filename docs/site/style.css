@@ -102,7 +102,8 @@ input[type=range]::-moz-range-thumb{width:30px;height:44px;border:0;border-radiu
 .slider.on:active{cursor:grabbing}
 .slide{flex:none;width:clamp(236px,min(25vw,34svh),380px);padding-right:clamp(16px,2vw,32px)}
 .slide figure{margin:0;will-change:transform}
-.slide img{border-radius:32px;pointer-events:none;background:#000}
+.slide video{display:block;width:100%;height:auto}
+.slide img,.slide video{border-radius:32px;pointer-events:none;background:#000}
 .slide figcaption{font-weight:650;margin-top:16px}
 
 /* Customise */
@@ -125,8 +126,9 @@ input[type=range]::-moz-range-thumb{width:30px;height:44px;border:0;border-radiu
 .desk .seg{background:var(--panel)}
 .stage{perspective:1600px}
 .shot{border-radius:clamp(10px,1.4vw,22px);overflow:hidden;position:relative;aspect-ratio:1280/820;transform-origin:50% 0}
-.shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .5s}
-.shot img[hidden]{display:block;opacity:0}
+.shot img,.shot video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .5s}
+.shot img[hidden],.shot video[hidden]{display:block;opacity:0}
+.shot video.tv{object-fit:contain;background:#1c0c01}
 
 /* Download */
 .dl{isolation:isolate}
@@ -170,7 +172,7 @@ dialog .btn{background:color-mix(in srgb,var(--bg) 14%,var(--ink));color:var(--b
 dialog .btn.main{background:var(--bg);color:var(--ink)}
 @media(hover:hover){dialog .btn:hover{color:var(--on-accent)}}
 [hidden]{display:none!important}
-.shot img[hidden]{display:block!important}
+.shot img[hidden],.shot video[hidden]{display:block!important}
 
 /* Cursor layer */
 #trail{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:60}
