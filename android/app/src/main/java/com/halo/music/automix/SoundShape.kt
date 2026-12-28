@@ -31,12 +31,15 @@ class SoundShape internal constructor(private val levels: FloatArray, private va
         private val counts = IntArray(size)
         private var bass = 0.0
 
-        fun add(samples: FloatArray, at: Double, rate: Int) {
+        /** Only what lies between [from] and [to] counts: a decoder starts early and ends late, and nothing may be heard twice. */
+        fun add(samples: FloatArray, at: Double, rate: Int, from: Double = 0.0, to: Double = Double.MAX_VALUE) {
             val glide = 1 - exp(-2 * PI * 150 / rate)
             for (n in samples.indices) {
                 val x = samples[n].toDouble()
                 bass += (x - bass) * glide
-                val i = ((at + n.toDouble() / rate) * RATE).toInt()
+                val time = at + n.toDouble() / rate
+                if (time < from || time >= to) continue
+                val i = (time * RATE).toInt()
                 if (i !in 0 until size) continue
                 all[i] += x * x
                 low[i] += bass * bass
@@ -49,7 +52,8 @@ class SoundShape internal constructor(private val levels: FloatArray, private va
         /** Against the song's own loud parts, so a quiet master moves as much as a loud one. */
         private fun scaled(sums: DoubleArray): FloatArray {
             val rms = FloatArray(size) { if (counts[it] == 0) 0f else sqrt(sums[it] / counts[it]).toFloat() }
-            val top = rms.sorted()[(size * 0.96).toInt().coerceAtMost(size - 1)]
+            val heard = rms.filterIndexed { i, _ -> counts[i] > 0 }.sorted()
+            val top = if (heard.isEmpty()) 0f else heard[(heard.size * 0.96).toInt().coerceAtMost(heard.size - 1)]
             return if (top < 1e-4f) FloatArray(size) else FloatArray(size) { (rms[it] / top).coerceIn(0f, 1f) }
         }
     }

@@ -96,16 +96,30 @@ class SongAnalyzer(private val context: Context) {
     val version: StateFlow<Int> = _version
 
     /** What is known about [song]; a blank analysis when it has not been measured. Never blocks for long. */
-    /** Listens through [song]'s file for Ambient Mode. Null when it cannot be read, or is so long that it is a mix of its own. */
-    suspend fun shapeOf(song: Song): SoundShape? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-        val work = coroutineContext
+    /**
+     * Listens through [song]'s file for Ambient Mode, from [from] seconds on and then what came before, handing over what
+     * it has as it goes. Nothing comes when the file cannot be read, or is so long that it is a mix of its own.
+     */
+    suspend fun shapeOf(song: Song, from: Double, onShape: (SoundShape) -> Unit) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        val work = coroutineContext[kotlinx.coroutines.Job]
         runCatching {
-            val seconds = open(song.uri)?.use(AudioDecoder::containerDurationSeconds)?.takeIf { it in 1.0..900.0 } ?: return@runCatching null
+            val seconds = open(song.uri)?.use(AudioDecoder::containerDurationSeconds)?.takeIf { it in 1.0..900.0 } ?: return@runCatching
             val maker = SoundShape.Maker(seconds)
-            open(song.uri)?.use { source ->
-                AudioDecoder.streamRegion(source, 0.0, seconds, { work[kotlinx.coroutines.Job]?.isActive == false }, maker::add)
-            }?.let { maker.finish() }
-        }.getOrNull()
+            val start = (from - 2).coerceIn(0.0, seconds)
+            var next = 0L
+            for ((a, z) in listOf(start to seconds, 0.0 to start)) {
+                if (z - a < 0.1) continue
+                open(song.uri)?.use { source ->
+                    AudioDecoder.streamRegion(source, a, z, { work?.isActive == false }) { samples, at, rate ->
+                        maker.add(samples, at, rate, a, z)
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (at > a + 4 && now >= next) { next = now + 1_000; onShape(maker.finish()) }
+                    }
+                }
+                if (work?.isActive == false) return@runCatching
+                onShape(maker.finish())
+            }
+        }
     }
 
     fun analysisFor(song: Song): TrackAnalysis {

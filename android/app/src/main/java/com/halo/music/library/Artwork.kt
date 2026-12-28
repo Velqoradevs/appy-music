@@ -62,12 +62,15 @@ class Artwork(private val context: Context) {
         val name = com.halo.music.online.Sources.fileName(song.remoteId!!)
         // A downloaded song's cover is kept with it; Android may empty the cache at any time.
         val file = java.io.File(keptArt, name).takeIf { it.exists() } ?: java.io.File(context.cacheDir, "art/$name").apply { parentFile!!.mkdirs() }
-        if (!file.exists()) {
+        // Two sizes of a new cover are often asked for at once. Fetched side by side they would write over each other.
+        if (!file.exists()) synchronized(fetching.computeIfAbsent(name) { Any() }) {
+            if (file.exists()) return@synchronized
             val url = song.thumb!!.replace(Regex("=w\\d+-h\\d+"), "=w1000-h1000")
             val part = java.io.File(file.path + ".part")
             // A source's own covers need its sign-in, which is added on the way out and never kept.
-            val stream = if (url.startsWith("src:")) HaloApp.get().sources.coverUrl(url)!!.inputStream else java.net.URL(url).openStream()
-            stream.use { input -> part.outputStream().use(input::copyTo) }
+            val from = if (url.startsWith("src:")) HaloApp.get().sources.coverUrl(url)!! else java.net.URL(url).openConnection()
+            val got = from.getInputStream().use { input -> part.outputStream().use(input::copyTo) }
+            if (from.contentLengthLong > 0 && got != from.contentLengthLong) { part.delete(); throw java.io.IOException("Half a cover") }
             part.renameTo(file)
         }
         android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(file)) { decoder, info, _ ->
@@ -76,6 +79,7 @@ class Artwork(private val context: Context) {
         }
     }.getOrNull()?.also { cache.put("${song.albumId}@$px", it) }
 
+    private val fetching = ConcurrentHashMap<String, Any>()
     private val keptArt = java.io.File(context.filesDir, "art")
 
     /** Puts [song]'s cover away for good, fetching it if it was never shown. A song without one is still a song. */

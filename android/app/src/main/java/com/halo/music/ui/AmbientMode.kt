@@ -128,7 +128,7 @@ private fun AmbientPage(song: Song, data: PageData) {
     val app = HaloApp.get()
     val clock = remember { mutableLongStateOf(app.player.positionMs) }
     val pulse = remember { mutableFloatStateOf(0f) }
-    val shape by produceState<SoundShape?>(null, song.id, moving) { value = null; if (moving) value = app.analyzer.shapeOf(song) }
+    val shape by produceState<SoundShape?>(null, song.id, moving) { value = null; if (moving) app.analyzer.shapeOf(song, app.player.positionMs / 1000.0) { value = it } }
     LaunchedEffect(song.id, playing, moving, settings.lyricsOffsetMs) {
         var at = app.player.positionMs.toDouble()
         var last = 0L

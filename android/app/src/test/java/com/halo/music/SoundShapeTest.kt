@@ -49,4 +49,14 @@ class SoundShapeTest {
             assertTrue(abs(a.x + m.x - 250f) < 0.1f && abs(a.y - m.y) < 0.1f, "mirror $i")
         }
     }
+
+    @Test fun aHalfHeardSongIsMeasuredByWhatWasHeard() {
+        val tone = FloatArray(rate * 4) { i -> sin(2 * PI * 200 * i / rate).toFloat() * 0.1f }
+        val maker = SoundShape.Maker(100.0)
+        maker.add(tone, 50.0, rate, 51.0, 100.0)
+        val shape = maker.finish()
+        assertTrue(shape.level(52.0) > 0.95f)
+        assertEquals(0f, shape.level(50.5))
+        assertEquals(0f, shape.level(10.0))
+    }
 }
