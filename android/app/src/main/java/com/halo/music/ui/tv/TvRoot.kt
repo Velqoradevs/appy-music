@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -178,7 +179,9 @@ fun TvRoot(user: UserData, chosen: Settings, onLeave: () -> Unit) {
     LaunchedEffect(keys) { if (keys) { delay(60); if (!held) runCatching { bar.requestFocus() } } }
 
     // Left to itself, a press with nothing in its way wraps round and lets go of the focus. Here it stays where it is, and Up from the top goes to the bar.
-    Box(Modifier.fillMaxSize().background(palette.page).onFocusChanged { held = it.hasFocus }.onKeyEvent { e ->
+    val ambient = com.halo.music.ui.Ambient.open && now.song != null
+    com.halo.music.ui.AmbientWait(user.settings.ambientAfter > 0 && now.playing && player && !ambient, user.settings.ambientAfter)
+    Box(Modifier.fillMaxSize().background(palette.page).onFocusChanged { held = it.hasFocus }.onPreviewKeyEvent { com.halo.music.ui.Ambient.touched(); false }.onKeyEvent { e ->
         val way = when (e.key) {
             Key.DirectionUp -> androidx.compose.ui.focus.FocusDirection.Up
             Key.DirectionDown -> androidx.compose.ui.focus.FocusDirection.Down
@@ -232,7 +235,18 @@ fun TvRoot(user: UserData, chosen: Settings, onLeave: () -> Unit) {
             }
             TopBar(tab, now.song, backdrop, Modifier.align(Alignment.TopCenter).onFocusChanged { onBar = it.hasFocus }, bar, first.at, { stack.clear(); tab = it }) { player = true }
         }
-        AnimatedVisibility(player && now.song != null, enter = slideInVertically(spring(1f, 195f)) { it }, exit = slideOutVertically(spring(1f, 260f)) { it }) { now.song?.let { OnArtwork { TvPlayer(it, now.playing, user) } } }
+        AnimatedVisibility(player && now.song != null, enter = slideInVertically(spring(1f, 195f)) { it }, exit = slideOutVertically(spring(1f, 260f)) { it }) { now.song?.let { OnArtwork { Box(Modifier.focusProperties { canFocus = !ambient }) { TvPlayer(it, now.playing, user, ambient) } } } }
+        AnimatedVisibility(ambient, enter = fadeIn(tween(700)), exit = fadeOut(tween(260))) {
+            val here = remember { FocusRequester() }
+            LaunchedEffect(Unit) { delay(60); runCatching { here.requestFocus() } }
+            // Any key of the remote leaves it, but for the ones that play and pause.
+            Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+                val music = e.key in setOf(Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause, Key.MediaNext, Key.MediaPrevious, Key.VolumeUp, Key.VolumeDown, Key.VolumeMute)
+                if (music) return@onPreviewKeyEvent false
+                if (e.type == KeyEventType.KeyUp && com.halo.music.ui.Ambient.open) com.halo.music.ui.Ambient.open = false
+                true
+            }.focusRequester(here).focusable()) { now.song?.let { OnArtwork { com.halo.music.ui.AmbientPage(it, now.playing, user.settings, wide = true) } } }
+        }
     }
 }
 
@@ -426,6 +440,8 @@ private fun SettingsPage(s: Settings) {
         item { Switch("Auto Optimise", "Lightens effects by itself while frames are being dropped.", s.autoOptimise) { v -> set { it.copy(autoOptimise = v) } } }
         item { Switch("Moving Background", "The colours behind the player drift.", s.movingBackdrop) { v -> set { it.copy(movingBackdrop = v) } } }
         item { Switch("Lyrics Word Fill", "Each word lights up as it is sung.", s.lyricMotion) { v -> set { it.copy(lyricMotion = v) } } }
+        item { Choice("Ambient Mode", "The time, the cover and the words, once the open player has been left alone.", if (s.ambientAfter == 0) "Off" else "${s.ambientAfter} min") { val steps = listOf(0, 1, 2, 5, 10); set { it.copy(ambientAfter = steps[(steps.indexOf(it.ambientAfter) + 1) % steps.size]) } } }
+        item { Switch("Ambient Motion", "In Ambient Mode the sound runs around the cover and the cover moves with the beat.", s.ambientMotion) { v -> set { it.copy(ambientMotion = v) } } }
         item { Label("DAC and Output", Type.Title, modifier = Modifier.padding(horizontal = Side)) }
         item { Switch("Prefer USB DAC", "Route audio through USB when connected.", s.preferUsb) { v -> set { it.copy(preferUsb = v) } } }
         val device = attached
@@ -464,7 +480,7 @@ private fun Choice(title: String, about: String, value: String, modifier: Modifi
 // ---- The player ----------------------------------------------------------------
 
 @Composable
-private fun TvPlayer(song: Song, playing: Boolean, user: UserData) {
+private fun TvPlayer(song: Song, playing: Boolean, user: UserData, covered: Boolean) {
     val player = HaloApp.get().player
     val mix by player.mix.collectAsState()
     val loading by player.loading.collectAsState()
@@ -472,7 +488,7 @@ private fun TvPlayer(song: Song, playing: Boolean, user: UserData) {
     val first = remember { FocusRequester() }
     var at by remember { mutableFloatStateOf(0f) }
     var place by remember { mutableStateOf("" to "") }
-    LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
+    LaunchedEffect(covered) { if (!covered) { delay(80); runCatching { first.requestFocus() } } }
     LaunchedEffect(song.id) { while (true) { val p = player.positionMs; val d = player.durationMs.coerceAtLeast(1); at = (p / d.toFloat()).coerceIn(0f, 1f); place = clock(p) to "-" + clock(d - p); delay(250) } }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().recordFor(backdrop, LocalGlass.current.mode != GlassMode.OFF)) { FluidArtwork(song, playing && user.settings.movingBackdrop, Modifier.fillMaxSize()) }
@@ -499,6 +515,7 @@ private fun TvPlayer(song: Song, playing: Boolean, user: UserData) {
                     Knob(if (playing) Icons.Pause else Icons.Play, if (playing) "Pause" else "Play", 66.dp, backdrop, Modifier.focusRequester(first)) { player.toggle() }
                     Knob(Icons.Forward, "Next", 52.dp, backdrop) { player.next() }
                     Knob(Icons.Automix, "Mix into the next song now", 46.dp, backdrop) { player.mixNow() }
+                    Knob(Icons.Ambient, "Ambient Mode", 46.dp, backdrop) { com.halo.music.ui.Ambient.open = true }
                 }
             }
             // For reading, not for the remote: the lines would catch every press on the way past.

@@ -162,10 +162,44 @@ internal fun openItem(item: FeedItem, data: PageData) {
     if (item.song != null) HaloApp.get().player.radio(item.song) else item.browseId?.let { data.nav.open(Route.YouTubeList(it, item.title)) }
 }
 
+/** One change to the account at a time, and what came of it. */
+private class Change(private val scope: kotlinx.coroutines.CoroutineScope) {
+    var said by mutableStateOf("")
+        private set
+    private var busy = false
+
+    fun run(done: String, block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        said = "One moment\u2026"
+        scope.launch {
+            said = try { block(); done } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "Something went wrong" } finally { busy = false }
+        }
+    }
+}
+
+@Composable
+private fun rememberChange(): Change { val scope = androidx.compose.runtime.rememberCoroutineScope(); return remember { Change(scope) } }
+
 @Composable
 fun YouTubePlaylistsPage(data: PageData) {
-    val lists = load(Unit) { HaloApp.get().google.playlists() }
+    var turn by remember { mutableStateOf(0) }
+    var name by remember { mutableStateOf("") }
+    val change = rememberChange()
+    val lists = load(turn) { HaloApp.get().google.playlists() }
     InnerPage("YT Music Playlists", data) {
+        item("new") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp)) {
+                Field(name, "New private playlist") { name = it.take(100) }
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                    Pill("Create", Icons.Plus, Modifier.weight(1f)) {
+                        if (name.isNotBlank()) change.run("") { val id = HaloApp.get().google.createPlaylist(name.trim(), emptyList()); val made = name.trim(); name = ""; turn++; data.nav.open(Route.YouTubeList(if (id.startsWith("VL")) id else "VL$id", made)) }
+                    }
+                    Pill("Refresh", null, Modifier.weight(1f)) { turn++ }
+                }
+                Label(change.said.ifEmpty { "Playlists here are on every device signed in to the same account." }, Type.Callout, palette.dim, lines = 3)
+            }
+        }
         when (lists) {
             Load.Busy -> item { Waiting() }
             is Load.Failed -> item { Trouble(lists.why) }
@@ -182,8 +216,28 @@ fun YouTubePlaylistsPage(data: PageData) {
 
 @Composable
 fun YouTubeListPage(id: String, title: String, data: PageData) {
-    val songs = load(id) { HaloApp.get().google.songs(id) }
+    var turn by remember { mutableStateOf(0) }
+    var asking by remember { mutableStateOf(false) }
+    val change = rememberChange()
+    val session by HaloApp.get().google.session.collectAsState()
+    val current = data.now.song?.remoteId?.takeUnless(com.halo.music.online.Sources::isSource)?.takeIf { it.length == 11 }
+    val songs = load(id, turn) { HaloApp.get().google.songs(id) }
     InnerPage(title, data) {
+        if (session != null && com.halo.music.account.ownList(id)) item("own") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp)) {
+                if (asking) {
+                    Label("Delete \u201c$title\u201d from YouTube Music on all your devices?", Type.Body, lines = 3)
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                        Pill("Cancel", null, Modifier.weight(1f), palette.text) { asking = false }
+                        Pill("Delete", Icons.Trash, Modifier.weight(1f), Color(0xFFFF453A)) { change.run("") { HaloApp.get().google.deletePlaylist(id); data.nav.back() } }
+                    }
+                } else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                    if (current != null) Pill("Add Current", Icons.Plus, Modifier.weight(1f)) { change.run("Added to the playlist.") { HaloApp.get().google.addToPlaylist(id, current); turn++ } }
+                    Pill("Delete", Icons.Trash, Modifier.weight(1f)) { asking = true }
+                }
+                if (change.said.isNotEmpty()) Label(change.said, Type.Callout, palette.dim, lines = 3)
+            }
+        }
         when (songs) {
             Load.Busy -> item { Waiting() }
             is Load.Failed -> item { Trouble(songs.why) }

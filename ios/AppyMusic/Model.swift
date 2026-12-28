@@ -20,6 +20,32 @@ struct Song: Codable, Hashable, Identifiable {
     var fileName: String { SHA256.hash(data: Data(id.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined() }
 }
 
+enum SongOrder: String, Codable, CaseIterable {
+    case library = "Library Order", title = "Title", artist = "Artist", album = "Album", length = "Length"
+
+    func sorted(_ songs: [Song], reversed: Bool) -> [Song] {
+        func words(_ a: String, _ b: String) -> ComparisonResult { a.localizedStandardCompare(b) }
+        func compare(_ a: Song, _ b: Song) -> ComparisonResult {
+            switch self {
+            case .library: return .orderedSame
+            case .title: return words(a.title, b.title)
+            case .artist: return words(a.artist, b.artist)
+            case .album: return words(a.album, b.album)
+            case .length: return a.duration == b.duration ? .orderedSame : a.duration < b.duration ? .orderedAscending : .orderedDescending
+            }
+        }
+        if self == .library { return reversed ? Array(songs.reversed()) : songs }
+        return songs.sorted { a, b in
+            let first = compare(a, b)
+            if first != .orderedSame { return first == (reversed ? .orderedDescending : .orderedAscending) }
+            // Turning the albums round does not play each of them backwards.
+            if self == .album, a.track != b.track { return a.track < b.track }
+            let title = words(a.title, b.title)
+            return title == .orderedSame ? a.id < b.id : title == .orderedAscending
+        }
+    }
+}
+
 struct Playlist: Codable, Hashable, Identifiable {
     var id = UUID()
     var name: String
@@ -73,6 +99,9 @@ struct Settings: Codable, Equatable {
     var cacheMB = 800
     /// Asks the output for each song's own sample rate, so a DAC is given the sound as it was recorded.
     var musicOnly: Bool?
+    /// How Songs in the Library is sorted. Playlists and queues keep their own order.
+    var songsSort: SongOrder?
+    var songsReversed: Bool?
     var matchRate = true
     var outputProfiles: [OutputProfile]?
     var scrobble: Bool?

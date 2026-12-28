@@ -317,8 +317,13 @@ struct LibraryPage: View {
                     Button("New Playlist", systemImage: "plus") { store.data.playlists.append(Playlist(name: "Playlist \(store.data.playlists.count + 1)")) }
                 }
                 Section("Songs") {
-                    if library.songs.isEmpty { Button("Add Music from Files", systemImage: "plus") { adding = true } } else { PlayButtons(songs: library.songs) }
-                    ForEach(Array(library.songs.enumerated()), id: \.element.id) { i, song in SongRow(song: song) { player.play(library.songs, from: i) } }
+                    let songs = (store.settings.songsSort ?? .library).sorted(library.songs, reversed: store.settings.songsReversed ?? false)
+                    if songs.isEmpty { Button("Add Music from Files", systemImage: "plus") { adding = true } } else {
+                        PlayButtons(songs: songs)
+                        Picker("Sort by", selection: Binding(get: { store.settings.songsSort ?? .library }, set: { store.settings.songsSort = $0 })) { ForEach(SongOrder.allCases, id: \.self) { Text($0.rawValue) } }
+                        Toggle("Reverse Order", isOn: Binding(get: { store.settings.songsReversed ?? false }, set: { store.settings.songsReversed = $0 }))
+                    }
+                    ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in SongRow(song: song) { player.play(songs, from: i) } }
                 }
             }
             .listStyle(.plain).navigationTitle("Library")

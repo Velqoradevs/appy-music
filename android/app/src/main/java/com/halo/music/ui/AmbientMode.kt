@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -84,7 +85,14 @@ object Ambient {
 @Composable
 fun AmbientHost(data: PageData) {
     val after = data.user.settings.ambientAfter
-    val waiting = after > 0 && data.now.playing && data.nav.playerOpen && !Ambient.open
+    AmbientWait(after > 0 && data.now.playing && data.nav.playerOpen && !Ambient.open, after)
+    val song = data.now.song
+    AnimatedVisibility(Ambient.open && song != null, enter = fadeIn(tween(700)), exit = fadeOut(tween(260))) { if (song != null) OnArtwork { AmbientPage(song, data.now.playing, data.user.settings) } }
+}
+
+/** Brings Ambient Mode up once nothing has been touched for [after] minutes while [waiting]. */
+@Composable
+fun AmbientWait(waiting: Boolean, after: Int) {
     val view = LocalView.current
     // The phone's own timeout is usually shorter than the wait, and would win.
     DisposableEffect(waiting) { if (waiting) view.keepScreenOn = true; onDispose { if (waiting) view.keepScreenOn = false } }
@@ -98,21 +106,20 @@ fun AmbientHost(data: PageData) {
         }
         Ambient.open = true
     }
-    val song = data.now.song
-    AnimatedVisibility(Ambient.open && song != null, enter = fadeIn(tween(700)), exit = fadeOut(tween(260))) { if (song != null) OnArtwork { AmbientPage(song, data) } }
 }
 
 /**
  * A quiet screen for a phone on its stand: the time, the cover with the sound moving around it, and the words
  * being sung, over the cover's own colours. It dims the screen, keeps it on, and creeps a little so nothing burns in. A tap leaves it.
+ * [wide] is for a TV: the cover beside the time and the words, and the set's own brightness.
  */
 @Composable
-private fun AmbientPage(song: Song, data: PageData) {
+internal fun AmbientPage(song: Song, playing: Boolean, settings: com.halo.music.library.Settings, wide: Boolean = false) {
     BackHandler { Ambient.open = false }
     val window = (LocalContext.current as? android.app.Activity)?.window
     DisposableEffect(window) {
         val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-        window?.attributes = window?.attributes?.apply { screenBrightness = 0.3f }
+        window?.attributes = window?.attributes?.apply { screenBrightness = if (wide) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else 0.3f }
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars?.hide(WindowInsetsCompat.Type.systemBars())
@@ -122,9 +129,7 @@ private fun AmbientPage(song: Song, data: PageData) {
             bars?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
-    val settings = data.user.settings
     val moving = settings.ambientMotion && !settings.reduceMotion
-    val playing = data.now.playing
     val app = HaloApp.get()
     val clock = remember { mutableLongStateOf(app.player.positionMs) }
     val pulse = remember { mutableFloatStateOf(0f) }
@@ -154,20 +159,27 @@ private fun AmbientPage(song: Song, data: PageData) {
     val quarters by produceState(List(4) { Color.White }, song.id) { value = app.artwork.meshOf(song).map(::lit) }
     val tints = List(4) { i -> androidx.compose.animation.animateColorAsState(quarters[i], tween(1_200), label = "tint") }
     // The ring takes room of its own, which a short screen has to find in the cover.
-    val side = if (moving && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 740) 196.dp else 250.dp
+    val side = if (wide) 270.dp else if (moving && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 740) 196.dp else 250.dp
     val awake = animateFloatAsState(if (moving && playing && shape != null) 1f else 0f, tween(900), label = "awake")
     Box(Modifier.fillMaxSize().background(Color.Black).clickable(null, null) { Ambient.open = false }, Alignment.Center) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0.5f + 0.12f * pulse.floatValue }) { FluidArtwork(song, moving && playing && settings.movingBackdrop, Modifier.fillMaxSize()) }
-        Column(Modifier.fillMaxWidth().padding(34.dp).graphicsLayer { translationX = drift.value * 12.dp.toPx(); translationY = -drift.value * 18.dp.toPx() }, Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
-            Clock()
+        val creep = Modifier.graphicsLayer { translationX = drift.value * 12.dp.toPx(); translationY = -drift.value * 18.dp.toPx() }
+        val cover = @Composable {
             Box(Modifier.padding(vertical = if (moving) 24.dp else 0.dp).size(side).soundAround(tints, { shape }, clock, pulse, awake), Alignment.Center) {
                 Cover(song, Artwork.FULL, Modifier.fillMaxSize().graphicsLayer { val s = 1f + 0.035f * pulse.floatValue; scaleX = s; scaleY = s }, 18.dp, border = false)
             }
+        }
+        val name = @Composable {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Label(song.title, Type.Title, Color.White.copy(alpha = 0.9f))
                 Label(song.artist, Type.Body, Color.White.copy(alpha = 0.55f))
             }
-            Words(song, data, clock, moving && settings.lyricMotion)
+        }
+        if (wide) Row(Modifier.fillMaxSize().padding(horizontal = 84.dp).then(creep), Arrangement.spacedBy(72.dp), Alignment.CenterVertically) {
+            cover()
+            Column(Modifier.weight(1f), Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) { Clock(); name(); Words(song, settings, clock, moving && settings.lyricMotion) }
+        } else Column(Modifier.fillMaxWidth().padding(34.dp).then(creep), Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
+            Clock(); cover(); name(); Words(song, settings, clock, moving && settings.lyricMotion)
         }
     }
 }
@@ -268,8 +280,7 @@ private fun Clock() {
 
 /** The line being sung, lit word by word where the words are timed, over the one that comes next. */
 @Composable
-private fun Words(song: Song, data: PageData, clock: State<Long>, moving: Boolean) {
-    val settings = data.user.settings
+private fun Words(song: Song, settings: com.halo.music.library.Settings, clock: State<Long>, moving: Boolean) {
     val lyrics by produceState<SongLyrics?>(null, song.id) { value = null; value = LyricsFinder.find(song, settings) }
     val lines = lyrics?.takeIf { it.timed }?.lines.orEmpty()
     val offset = settings.lyricsOffsetMs

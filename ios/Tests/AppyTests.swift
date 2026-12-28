@@ -458,4 +458,16 @@ private typealias Song = AppyMusic.Song
         XCTAssertGreaterThan(found[2].z, 0.9)
         XCTAssertEqual(found[3].x, found[3].y, accuracy: 0.03)
     }
+
+    func testSongOrder() {
+        func song(_ id: String, _ title: String, _ album: String, _ track: Int, _ long: Double) -> Song { Song(id: id, title: title, artist: "", album: album, duration: long, track: track) }
+        let songs = [song("1", "b", "Two", 1, 9), song("2", "a", "One", 2, 7), song("3", "C", "One", 1, 8)]
+        func ids(_ order: SongOrder, _ reversed: Bool = false) -> String { order.sorted(songs, reversed: reversed).map(\.id).joined() }
+        XCTAssertEqual(ids(.library), "123")
+        XCTAssertEqual(ids(.library, true), "321")
+        XCTAssertEqual(ids(.title), "213")
+        XCTAssertEqual(ids(.length, true), "132")
+        XCTAssertEqual(ids(.album), "321")
+        XCTAssertEqual(ids(.album, true), "132")
+    }
 }

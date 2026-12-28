@@ -39,6 +39,9 @@ class FeedItem(val title: String, val subtitle: String, val thumb: String?, val 
 @Serializable
 class Shelf(val title: String, val items: List<FeedItem>)
 
+/** A playlist somebody made, not one of YouTube Music's own such as Liked Music. */
+internal fun ownList(id: String) = Regex("(VL)?PL[\\w-]+").matches(id)
+
 /** YouTube Music's pages: anybody's while nobody is signed in, and the listener's own feed, playlists and likes once they are. */
 class GoogleAccount(private val secure: SecureStore, private val youtube: YouTubeMusic) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -133,15 +136,30 @@ class GoogleAccount(private val secure: SecureStore, private val youtube: YouTub
             putJsonArray("videoIds") { videos.take(BATCH).forEach { add(it) } }
         }
         val id = (answer["playlistId"] ?: first(answer, "playlistId")).string() ?: throw IOException("YouTube Music did not make the playlist")
-        videos.drop(BATCH).chunked(BATCH).forEach { some ->
-            val edit = post("browse/edit_playlist") {
-                put("playlistId", id.removePrefix("VL"))
-                putJsonArray("actions") { some.forEach { video -> addJsonObject { put("action", "ACTION_ADD_VIDEO"); put("addedVideoId", video) } } }
-            }
-            // It refuses with a cheerful 200, so the words count as well.
-            edit["status"].string()?.let { if (it != "STATUS_SUCCEEDED") throw IOException("YouTube Music stopped adding songs part of the way") }
-        }
+        videos.drop(BATCH).chunked(BATCH).forEach { add(id, it, "YouTube Music stopped adding songs part of the way") }
         id
+    }
+
+    private fun add(id: String, videos: List<String>, trouble: String) {
+        val edit = post("browse/edit_playlist") {
+            put("playlistId", id.removePrefix("VL"))
+            putJsonArray("actions") { videos.forEach { video -> addJsonObject { put("action", "ACTION_ADD_VIDEO"); put("addedVideoId", video) } } }
+        }
+        // It refuses with a cheerful 200, so the words count as well.
+        edit["status"].string()?.let { if (it != "STATUS_SUCCEEDED") throw IOException(trouble) }
+    }
+
+    suspend fun addToPlaylist(id: String, video: String) = withContext(Dispatchers.IO) {
+        signedIn()
+        add(id, listOf(video), "YouTube Music did not add the song. Only the playlist's owner can.")
+    }
+
+    /** Takes a playlist out of the account, and so off every device. */
+    suspend fun deletePlaylist(id: String) = withContext(Dispatchers.IO) {
+        signedIn()
+        if (!ownList(id)) throw IOException("This playlist cannot be deleted")
+        val answer = post("playlist/delete") { put("playlistId", id.removePrefix("VL")) }
+        if (answer["error"] != null) throw IOException("Only the playlist's owner can delete it")
     }
 
     // ---- Requests ----
