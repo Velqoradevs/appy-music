@@ -71,7 +71,7 @@ final class TourTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Banana Pancakes"].firstMatch.waitForExistence(timeout: 60), "YouTube Music found nothing")
         sleep(8)
         shot("08-youtube-music")
-        app.segmentedControls.buttons["Lossless"].tap()
+        XCTAssertFalse(app.segmentedControls.buttons["Lossless"].exists)
         field.tap()
         app.buttons["Clear text"].firstMatch.tap()
         field.typeText("harbour lights\n")
@@ -140,7 +140,12 @@ final class TourTests: XCTestCase {
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 20))
         shot("13-settings")
         for name in ["Playback and Automix", "Sound and Equaliser", "DAC and Output", "Appearance", "Performance", "Lossless Sources", "Streaming and Storage", "Updates", "Your Listening", "Backup and Restore", "App Icon"] {
-            app.buttons[name].firstMatch.tap()
+            let button = app.buttons[name].firstMatch
+            for _ in 0..<4 where !button.isHittable {
+                if name == "App Icon" { app.swipeDown() } else { app.swipeUp() }
+            }
+            XCTAssertTrue(button.waitForExistence(timeout: 15), "Missing setting: \(name)")
+            button.tap()
             XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 20), "\(name) did not open")
             shot("14-" + name.replacingOccurrences(of: " ", with: "-"))
             if name == "App Icon" {

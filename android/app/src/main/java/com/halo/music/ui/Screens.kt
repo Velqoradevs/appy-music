@@ -705,44 +705,40 @@ fun SearchPage(data: PageData) {
         catalog.genres.entries.sortedByDescending { it.value.size }.map { (name, list) -> Triple(name, list, Route.GenrePage(name) as Route) }
             .ifEmpty { catalog.artists.sortedByDescending { it.songs.size }.take(20).map { Triple(it.name, it.songs, Route.ArtistPage(it.name)) } }
     }
-    // 0 the phone's own songs, 1 YouTube Music, 2 the listener's sources, 3 JioSaavn's catalogue.
+    // One online search, with a separate view for the phone’s library.
     val any = data.user.settings.online
     var where by rememberSaveable { mutableStateOf(if (any) 1 else 0) }
-    val own = any && data.user.settings.sources.any { it.on }
+    val sources = data.user.settings.sources.filter { it.on }
     val jio = any && data.user.settings.jioSaavn
-    val online = where == 1 && any || where == 2 && own || where == 3 && jio
+    val online = where != 0 && any
     val musicOnly = data.user.settings.musicOnly
     var category by rememberSaveable { mutableStateOf(0) }
     var lists by remember { mutableStateOf(emptyList<Pair<String,String>>()) }
     androidx.compose.runtime.LaunchedEffect(musicOnly) { if (musicOnly && category == 2) category = 0 }
     var named by remember { mutableStateOf(emptyList<com.halo.music.online.LinkedTrack>()) }
-    var charts by remember { mutableStateOf(emptyList<com.halo.music.online.JioSaavn.Chart>()) }
     var starting by remember { mutableStateOf<com.halo.music.online.LinkedTrack?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    androidx.compose.runtime.LaunchedEffect(where, jio) { if (where == 3 && jio && charts.isEmpty()) runCatching { com.halo.music.online.JioSaavn.charts() }.onSuccess { charts = it } }
     var found by remember { mutableStateOf(emptyList<Song>()) }
     var status by remember { mutableStateOf("") }
-    androidx.compose.runtime.LaunchedEffect(q, where, online, category, jio, musicOnly) {
+    androidx.compose.runtime.LaunchedEffect(q, where, online, category, jio, musicOnly, sources) {
         lists = emptyList()
         found = emptyList()
         named = emptyList()
-        status = if (where == 3) "Search JioSaavn's catalogue. Songs play from YouTube Music, or in lossless when one of your sources has them." else if (where == 2) "Search the places you added in Music Sources." else "Search millions of songs. They are saved on your phone as they play, so Automix works on them too."
+        status = "Search songs, artists and playlists."
         if (!online || q.length < 2) return@LaunchedEffect
         kotlinx.coroutines.delay(450)
         status = "Searching…"
         try {
             val app = HaloApp.get()
             when {
-                where == 3 -> named = com.halo.music.online.JioSaavn.search(q)
-                where == 2 -> found = app.sources.search(q)
                 category == 1 || category == 2 && !musicOnly -> {
                     val results = app.youtube.categories(q, category == 2)
                     lists = results.second
                     found = results.first
                 }
                 else -> {
-                    val results = app.youtube.combined(q, jio)
+                    val results = app.youtube.combined(q, jio, app.sources)
                     found = results.first
                     named = results.second
                 }
@@ -752,7 +748,7 @@ fun SearchPage(data: PageData) {
             throw e
         } catch (e: Exception) {
             android.util.Log.w("Search", "YouTube Music search failed", e)
-            status = if (where == 3) "JioSaavn did not answer. Check your connection." else if (where == 2) "Lossless did not answer: ${e.message}" else "Couldn't reach YouTube Music. Check your connection."
+            status = "Search unavailable. Check your connection."
         }
     }
     RootPage("Search", data) {
@@ -769,10 +765,10 @@ fun SearchPage(data: PageData) {
             }
         }
         if (any) item("where") {
-            GlassChoice(listOfNotNull(1 to "All", 0 to "My Music", (2 to "Lossless").takeIf { own }, (3 to "JioSaavn").takeIf { jio }), if (online) where else 0, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 40.dp) { where = it; category = 0 }
+            GlassChoice(listOf(1 to "All", 0 to "My Music"), if (online) where else 0, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 40.dp) { where = it; category = 0 }
         }
         if (online) {
-            if (where == 1 && q.isNotEmpty()) item("filters") {
+            if (q.isNotEmpty()) item("filters") {
                 GlassChoice(listOfNotNull(0 to "Songs", 1 to "Playlists", (2 to "Videos").takeUnless { musicOnly }), category,
                     Modifier.padding(horizontal = 20.dp, vertical = 4.dp), 38.dp) { category = it }
             }
@@ -799,13 +795,6 @@ fun SearchPage(data: PageData) {
                         Cover(song, Artwork.THUMB, Modifier.size(48.dp), 7.dp)
                         Column(Modifier.weight(1f)) { Label(track.title); Label(track.artist, Type.Callout, palette.dim) }
                         if (starting === track) PlayingBars(true, palette.accent, Modifier.size(20.dp, 16.dp))
-                    }
-                }
-                where == 3 && q.isEmpty() && charts.isNotEmpty() -> itemsIndexed(charts, key = { i, c -> "$i ${c.link}" }) { i, chart ->
-                    Row(Modifier.appear(i).fillMaxWidth().press { data.nav.open(Route.LinkPage(chart.link)) }.padding(horizontal = 20.dp, vertical = 7.dp), Arrangement.spacedBy(14.dp)) {
-                        Cover(remember(chart) { HaloApp.get().youtube.online("jc-${chart.link}", chart.title, "", 0, chart.thumb) }, Artwork.THUMB, Modifier.size(64.dp), 10.dp)
-                        Column(Modifier.weight(1f)) { Label(chart.title); Label(chart.about, Type.Callout, palette.dim) }
-                        Glyph(Icons.Chevron, 14.dp, palette.dim)
                     }
                 }
                 found.isNotEmpty() || lists.isNotEmpty() -> Unit

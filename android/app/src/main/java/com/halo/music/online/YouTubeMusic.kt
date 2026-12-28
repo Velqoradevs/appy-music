@@ -151,9 +151,9 @@ class YouTubeMusic(private val context: Context) {
         val app = HaloApp.get()
         val sources = app.sources
         if (Sources.isSource(id)) return note(song, to.name, sources.download(id, quality, to))
-        if (quality == 3) sources.match(song)?.let { better ->
+        if (quality != 0) for (better in sources.matches(song).take(3)) {
             try {
-                return note(song, to.name, sources.download(better.remoteId!!, 3, to))
+                return note(song, to.name, sources.download(better.remoteId!!, 3, to, losslessOnly = true))
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.w("YouTubeMusic", "No lossless source for ${song.title}")

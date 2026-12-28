@@ -362,7 +362,7 @@ private fun SearchPage() {
                 Result.success(results.first)
             }
             else {
-                val merged = app.youtube.combined(asked, prefs.settings.jioSaavn)
+                val merged = app.youtube.combined(asked, prefs.settings.jioSaavn, app.sources)
                 other = merged.second
                 Result.success(merged.first)
             } } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }

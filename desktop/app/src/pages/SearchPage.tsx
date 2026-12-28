@@ -6,7 +6,7 @@ import { useSearchParams } from 'react-router';
 import { searchAddons } from '@/addons/resolve';
 import { addonName, ensureAddonsLoaded, useAddons } from '@/addons/store';
 import { TrackList } from '@/components/music/TrackList';
-import { config } from '@/config';
+import { qualityTier } from '@/addons/format';
 import type { Track } from '@/data/music/types';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { Artwork } from '@/components/music/Artwork';
@@ -147,6 +147,14 @@ function Results({ query }: { query: string }) {
   const search = useSearch(query);
   const extra = useQuery({queryKey:['saavn',query],queryFn:()=>desktop?.links?.search?.(query) ?? Promise.resolve([]),
     enabled: !!desktop?.links?.search && query.length > 1, staleTime: 300000});
+  const addons = useAddons(s => s.sources);
+  const enabled = addons.filter(source => source.enabled && source.baseUrl);
+  const extraTracks = useQuery({
+    queryKey: ['addons', 'search', query, enabled.map(source => source.id)],
+    queryFn: () => searchAddons(query),
+    enabled: enabled.length > 0,
+    staleTime: 300000,
+  });
   const only = usePlayer(s => s.preferMusicOnly);
   const [tab,setTab] = useState('All');
   const [notice,setNotice] = useState('');
@@ -163,8 +171,8 @@ function Results({ query }: { query: string }) {
       else playTrack(track);
     }
   }
-  if (search.isError && !extra.data?.length && !extra.isFetching) return <LoadError error={search.error} onRetry={() => void search.refetch()} />;
-  if (!search.data && !extra.data?.length) return <ResultsSkeleton />;
+  if (search.isError && !extra.data?.length && !extra.isFetching && !extraTracks.data?.length && !extraTracks.isFetching) return <LoadError error={search.error} onRetry={() => void search.refetch()} />;
+  if (!search.data && !extra.data?.length && !extraTracks.data?.length && !search.isError) return <ResultsSkeleton />;
   const all = tab === 'All';
   const seen = new Set<string>();
   const clean = (s:string) => s.toLowerCase().replace(/official (music )?(audio|video)|lyrics?| - topic/g,'').replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').trim();
@@ -181,6 +189,11 @@ function Results({ query }: { query: string }) {
   const results = {top: all ? source?.top.filter(keep) ?? [] : []};
   const shelves = source ? shelvesFor({...source, songs:source.songs.filter(keep)})
     .filter(s => s.title === 'Videos' ? !only && tab === 'Videos' : all || tab === s.title) : [];
+  const rank = (row: { audioQuality: string; format: string; isHiRes: boolean; isDolbyAtmos: boolean }) =>
+    row.isDolbyAtmos ? -1 : qualityTier(row.audioQuality + ' ' + row.format) === 'LOSSLESS' ? (row.isHiRes ? 2 : 1) : 0;
+  const addonRows = all || tab === 'Songs' ? [...(extraTracks.data ?? [])]
+    .sort((a,b) => rank(b.row) - rank(a.row))
+    .filter(({row}) => !row.isDolbyAtmos && unique(row.title, row.artist)) : [];
   const catalogue = all || tab === 'Songs' ? extra.data?.filter(r => unique(r.title,r.artist)) ?? [] : [];
   return (
     <>
@@ -189,7 +202,7 @@ function Results({ query }: { query: string }) {
           <button key={label} aria-pressed={tab === label} className="rounded-full px-4 py-2 bg-quaternary aria-pressed:bg-accent aria-pressed:text-white" onClick={()=>setTab(label)}>{label}</button>)}
         <label className="ml-auto flex items-center gap-2"><input type="checkbox" checked={only} onChange={e=>usePlayer.getState().setPreferMusicOnly(e.target.checked)}/>Music only</label>
       </div>
-      {!results.top.length && !shelves.length && !catalogue.length && !extra.isFetching && <EmptyState title="No Results" detail="Try another category or search."/>}
+      {!results.top.length && !shelves.length && !catalogue.length && !addonRows.length && !extraTracks.isFetching && !extra.isFetching && <EmptyState title="No Results" detail="Try another category or search."/>}
       {results.top.length > 0 && (
         <section aria-label="Top Results">
           <h2 className={sectionTitle}>Top Results</h2>
@@ -201,6 +214,7 @@ function Results({ query }: { query: string }) {
         </section>
       )}
       <Shelves shelves={shelves} />
+      {addonRows.length > 0 && <AddonResults rows={addonRows} query={query} />}
       <div className="mx-(--body-gutter)" role="status">{notice}</div>
       {catalogue.map(row => <button key={row.title+'|'+row.artist} className="block w-full px-(--body-gutter) py-3 text-left hover:bg-quaternary" onClick={()=>void play(row)}>
         {row.title} <span className="text-secondary">{row.artist}</span>
@@ -224,22 +238,8 @@ function Landing() {
   return <CategoryTiles groups={categories.data.map((g) => ({ ...g, title: g.title || 'Browse Categories' }))} />;
 }
 
-/**
- * The enabled addons' rows for [query], played as they are (the phone's Addons
- * search). Each addon's rows in its own order, addons in theirs.
- */
-function AddonResults({ query }: { query: string }) {
-  const results = useQuery({
-    queryKey: ['addons', 'search', query],
-    queryFn: () => searchAddons(query),
-    staleTime: 5 * 60_000,
-  });
-  if (results.isError) return <LoadError error={results.error} onRetry={() => void results.refetch()} />;
-  if (!results.data) return <ResultsSkeleton />;
-  if (!results.data.length) {
-    return <EmptyState title="No Results" detail={`None of your addons has anything for “${query}”.`} />;
-  }
-  const tracks: Track[] = results.data.map(({ key, row, source }) => ({
+function AddonResults({ rows, query }: { rows: Awaited<ReturnType<typeof searchAddons>>; query: string }) {
+  const tracks: Track[] = rows.map(({ key, row, source }) => ({
     videoId: key,
     title: row.title,
     artists: row.artist ? [{ name: row.artist, id: null }] : [{ name: addonName(source), id: null }],
@@ -251,31 +251,9 @@ function AddonResults({ query }: { query: string }) {
     plays: [addonName(source), row.isHiRes ? 'Hi-Res' : row.audioQuality].filter(Boolean).join(' · ') || null,
   }));
   return (
-    <section aria-label="Addon results" className="mt-3">
-      <TrackList tracks={tracks} variant="playlist" source={{ title: `Addons: ${query}`, type: 'search' }} />
+    <section aria-label="More songs" className="mt-3">
+      <TrackList tracks={tracks} variant="playlist" source={{ title: query, type: 'search' }} />
     </section>
-  );
-}
-
-const scopeButton =
-  'rounded-[7px] px-3 py-[3px] type-callout-emphasized text-secondary aria-pressed:bg-segmented-selected aria-pressed:text-primary aria-pressed:shadow-[0_1px_3px_rgb(0_0_0/0.12)]';
-
-/** YouTube Music or your addons, under the field (the phone's search source chips). Desktop, with an addon on. */
-function ScopePicker({ scope, onChange }: { scope: 'music' | 'addons'; onChange: (scope: 'music' | 'addons') => void }) {
-  const anyAddon = useAddons((s) => s.sources.some((x) => x.enabled));
-  useEffect(() => void ensureAddonsLoaded(), []);
-  if (!config.desktop || !anyAddon) return null;
-  return (
-    <div className="mx-(--body-gutter) mt-1 flex">
-      <div className="inline-flex gap-0.5 rounded-[9px] bg-segmented p-0.5" role="group" aria-label="Search in">
-        <button className={scopeButton} aria-pressed={scope === 'music'} onClick={() => onChange('music')}>
-          YouTube Music
-        </button>
-        <button className={scopeButton} aria-pressed={scope === 'addons'} onClick={() => onChange('addons')}>
-          Addons
-        </button>
-      </div>
-    </div>
   );
 }
 
@@ -284,9 +262,9 @@ export default function SearchPage() {
   const { missing } = useYouTubeReady();
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
-  const scope = config.desktop && params.get('in') === 'addons' ? 'addons' : 'music';
-  const setSearch = (q: string, nextScope = scope) =>
-    setParams({ ...(q ? { q } : {}), ...(nextScope === 'addons' ? { in: 'addons' } : {}) });
+  const anyAddon = useAddons(s => s.sources.some(source => source.enabled));
+  useEffect(() => void ensureAddonsLoaded(), []);
+  const setSearch = (q: string) => setParams(q ? { q } : {});
 
   return (
     <>
@@ -298,14 +276,7 @@ export default function SearchPage() {
       <div className="sticky top-0 z-[calc(var(--z-default)+5)] flex justify-center px-(--body-gutter) py-3 before:absolute before:inset-0 before:-z-1 before:bg-header-material before:[backdrop-filter:saturate(180%)_blur(20px)]">
         <SearchField initial={query} onSearch={(q) => setSearch(q)} />
       </div>
-      <ScopePicker scope={scope} onChange={(next) => setSearch(query, next)} />
-      {scope === 'addons' ? (
-        query ? (
-          <AddonResults query={query} />
-        ) : (
-          <EmptyState title="Search Your Addons" detail="Songs straight from your addons, in the quality they offer." />
-        )
-      ) : missing ? (
+      {missing && !anyAddon ? (
         <NeedsExtension what="and search YouTube Music" />
       ) : query ? (
         <Results query={query} />

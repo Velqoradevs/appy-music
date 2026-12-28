@@ -67,7 +67,7 @@ struct RemoteSource: Identifiable, Codable, Hashable {
                 return Song(id:prefix + url.absoluteString, title:name, artist:base.host ?? "", album:"", duration:0)
             }
         }
-        let req = try request(base.appending(path:"search").appending(queryItems:[URLQueryItem(name:"q",value:query)]))
+        let req = try request(base.appending(path:"search").appending(queryItems:[URLQueryItem(name:"q",value:query), URLQueryItem(name:"quality",value:"LOSSLESS")]))
         let json = try await Web.json(req,"Add-on")
         return (json["tracks"] as? [JSON] ?? []).compactMap { row in
             guard let key = row["id"] as? String, let name = row["title"] as? String else { return nil }
@@ -82,7 +82,7 @@ struct RemoteSource: Identifiable, Codable, Hashable {
         let req: URLRequest
         if source.dav { req = try source.request(secure(key)) }
         else {
-            let url = try secure(source.address).appending(path:"stream").appending(component:key)
+            let url = try secure(source.address).appending(path:"stream").appending(component:key).appending(queryItems:[URLQueryItem(name:"quality",value:"LOSSLESS")])
             let info = try await Web.json(source.request(url),"Add-on")
             guard let link = info["url"] as? String, info["encrypted"] as? Bool != true else { throw Failure("Direct audio unavailable") }
             req = URLRequest(url:try secure(link))

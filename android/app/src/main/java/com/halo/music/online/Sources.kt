@@ -99,7 +99,7 @@ class Sources(private val secure: SecureStore, private val list: () -> List<Musi
     fun coverUrl(ref: String): HttpURLConnection? = of(ref)?.let { (source, id) -> open(source, subsonicUrl(source, "getCoverArt", mapOf("id" to id, "size" to "1000"))) }
 
     /** Saves [remote] into [to]. [quality] is one of the levels in Settings; 3 asks for the original. */
-    fun download(remote: String, quality: Int, to: File): Delivered {
+    fun download(remote: String, quality: Int, to: File, losslessOnly: Boolean = false): Delivered {
         val (source, track) = of(remote) ?: throw IOException("Its source has been removed")
         val part = File(to.path + ".part")
         val stated: Pair<String, Int>
@@ -130,15 +130,19 @@ class Sources(private val secure: SecureStore, private val list: () -> List<Musi
         val expected = connection.contentLengthLong
         if (part.length() == 0L || expected > 0 && part.length() < expected) { part.delete(); throw IOException("The download was cut short") }
         val format = sniff(part) ?: stated.first.ifBlank { type.substringAfter('/') }
+        if (losslessOnly && !isLossless(part)) {
+            part.delete()
+            throw IOException("This source did not return lossless audio")
+        }
         if (!part.renameTo(to)) throw IOException("Could not save the song")
         return Delivered(format.uppercase(), stated.second)
     }
 
     /** The same recording as [wanted] in one of the sources, for playing a YouTube song in better quality. */
-    suspend fun match(wanted: Song): Song? {
-        val own = active().ifEmpty { return null }
+    suspend fun matches(wanted: Song): List<Song> {
+        val own = active().ifEmpty { return emptyList() }
         val found = runCatching { search("${wanted.title} ${wanted.artist}", own) }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
-        return found.firstOrNull { same(wanted, it) }
+        return found.filter { same(wanted, it) }
     }
 
     // ---- Subsonic ------------------------------------------------------------
@@ -282,6 +286,15 @@ class Sources(private val secure: SecureStore, private val list: () -> List<Musi
             if (a.durationMs <= 0 || b.durationMs <= 0 || abs(a.durationMs - b.durationMs) > 3_000) return false
             fun names(s: String) = s.split(Regex("(?i),|&| x | feat\\.? | and ")).map(::plain).filter { it.isNotEmpty() }.toSet()
             return names(a.artist).intersect(names(b.artist)).isNotEmpty()
+        }
+
+        internal fun isLossless(file: File): Boolean {
+            if (sniff(file) in setOf("FLAC", "WAV", "AIFF")) return true
+            return file.inputStream().use { input ->
+                val head = ByteArray(65536)
+                val size = input.read(head)
+                size > 0 && String(head, 0, size, Charsets.ISO_8859_1).contains("alac")
+            }
         }
 
         /** What a file is by its first bytes, whatever its name says. */

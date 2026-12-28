@@ -184,12 +184,12 @@ struct SearchPage: View {
     @State private var found: [Song] = []
     @State private var busy = false
     @State private var problem: String?
-    enum Place: String, CaseIterable { case mine = "My Music", youtube = "All", lossless = "Lossless" }
+    enum Place: String, CaseIterable { case mine = "My Music", youtube = "All" }
 
     var body: some View {
         NavigationStack {
             List {
-                if store.settings.online { Picker("Where", selection: $place) { ForEach(places, id: \.self) { Text($0.rawValue) } }
+                if store.settings.online { Picker("Where", selection: $place) { ForEach(Place.allCases, id: \.self) { Text($0.rawValue) } }
                     .pickerStyle(.segmented).listRowSeparator(.hidden).listRowBackground(Color.clear) }
                 if place == .youtube && store.settings.online {
                     Picker("Category", selection: $category) {
@@ -242,12 +242,9 @@ struct SearchPage: View {
             .navigationTitle("Search")
             .searchable(text: $query, prompt: "Songs and Artists")
             .task(id: "\(query)|\(place)|\(category)|\(store.settings.online)|\(store.settings.musicOnly ?? true)") { await look() }
-            .onChange(of: places) { _, now in if !now.contains(place) { place = .youtube } }
         }
     }
 
-    /// Lossless is there once the listener has a server of their own to search.
-    private var places: [Place] { Place.allCases.filter { $0 != .lossless || !store.settings.servers.isEmpty } }
 
     private func look() async {
         problem = nil
@@ -261,8 +258,7 @@ struct SearchPage: View {
         do {
             try await Task.sleep(for: .milliseconds(450))
             let songs: [Song]
-            if place != .youtube { songs = try await lossless(words) }
-            else if category == 1 {
+            if category == 1 {
                 let pages = try await YouTubeMusic.searchLists(words)
                 try Task.checkCancellation()
                 lists = pages
@@ -271,11 +267,13 @@ struct SearchPage: View {
                 songs = try await YouTubeMusic.search(words, videos:true)
             } else {
                 async let extra = try? PlaylistLink.catalogue(words)
+                async let own = MusicSources.search(words, servers: store.settings.servers)
                 let primary = try? await YouTubeMusic.search(words)
                 let more = await extra ?? []
                 try Task.checkCancellation()
-                if primary == nil && more.isEmpty { throw Failure("Search unavailable") }
-                songs = primary ?? []
+                let personal = await own
+                if primary == nil && more.isEmpty && personal.isEmpty { throw Failure("Search unavailable") }
+                songs = (primary ?? []) + personal
                 var keys = Set(songs.map { recordingKey($0.title,$0.artist) })
                 catalogue = more.filter { keys.insert(recordingKey($0.title,$0.artist)).inserted }
             }
@@ -290,13 +288,7 @@ struct SearchPage: View {
         busy = false
     }
 
-    /// The listener's own servers. One that fails is left out, unless they all do.
-    private func lossless(_ words: String) async throws -> [Song] {
-        var out: [Song] = [], last: Error?
-        for server in store.settings.servers { do { out += try await Subsonic.search(server, words) } catch { last = error } }
-        if out.isEmpty, let last { throw last }
-        return out
-    }
+
 }
 
 

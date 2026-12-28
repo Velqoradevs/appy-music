@@ -13,13 +13,22 @@ fun recording(title: String, artist: String): String {
 fun Song.recording() = recording(title, artist)
 fun LinkedTrack.recording() = recording(title, artist)
 
-suspend fun YouTubeMusic.combined(query: String, jio: Boolean): Pair<List<Song>,List<LinkedTrack>> = supervisorScope {
+suspend fun YouTubeMusic.combined(query: String, jio: Boolean, sources: Sources): Pair<List<Song>,List<LinkedTrack>> = supervisorScope {
     val extra = async { if (jio) runCatching { JioSaavn.search(query) }.getOrDefault(emptyList()) else emptyList() }
-    val primary = runCatching { search(query) }
-    val songs = primary.getOrDefault(emptyList()).distinctBy { it.recording() }
+    val own = async {
+        try {
+            sources.search(query)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+    val primary = runCatching { search(query) }.onFailure { if (it is CancellationException) throw it }
+    val songs = (primary.getOrDefault(emptyList()) + own.await()).distinctBy { it.recording() }
     val seen = songs.mapTo(hashSetOf()) { it.recording() }
     val other = extra.await().filter { seen.add(it.recording()) }
-    if (other.isEmpty()) primary.getOrThrow()
+    if (other.isEmpty() && songs.isEmpty()) primary.getOrThrow()
     songs to other
 }
 

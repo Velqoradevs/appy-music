@@ -103,6 +103,31 @@ enum Subsonic {
     }
 }
 
+enum MusicSources {
+    static func search(_ query: String, servers: [Server]) async -> [Song] {
+        await withTaskGroup(of: [Song].self) { group in
+            for server in servers {
+                group.addTask { (try? await Subsonic.search(server, query)) ?? [] }
+            }
+            for source in RemoteSource.saved {
+                group.addTask { (try? await source.results(query)) ?? [] }
+            }
+            var songs: [Song] = []
+            for await batch in group { songs += batch }
+            return songs
+        }
+    }
+
+    static func matches(_ song: Song, servers: [Server]) async -> [Song] {
+        let results = await search(song.title + " " + song.artist, servers: servers)
+        let key = recordingKey(song.title, song.artist)
+        return results.filter {
+            song.duration > 0 && $0.duration > 0 && abs(song.duration - $0.duration) <= 3 &&
+            recordingKey($0.title, $0.artist) == key && !$0.artist.isEmpty
+        }
+    }
+}
+
 /// YouTube Music's own search and radio, and YouTubeKit for the sound.
 enum YouTubeMusic {
     /// `mine` asks as the listener, and only then is their session sent.
@@ -458,11 +483,36 @@ enum YouTubeMusic {
         if song.id.hasPrefix("remote:") {
             try await RemoteSource.download(song, to: part)
         } else if song.isYouTube {
-            for attempt in 0..<3 {
-                do { try await ranged(YouTubeMusic.address(song, light: light), to: part); break } catch {
-                    // YouTube sometimes refuses an address it has just handed out. A fresh one usually works.
-                    if attempt == 2 { throw error }
-                    try await Task.sleep(for: .milliseconds(700 * (attempt + 1)))
+            var upgraded = false
+            if !light {
+                let matches = await MusicSources.matches(song, servers: servers)
+                for candidate in matches.prefix(3) {
+                    try Task.checkCancellation()
+                    do {
+                        if candidate.id.hasPrefix("remote:") {
+                            try await RemoteSource.download(candidate, to: part)
+                        } else if let (server, id) = Subsonic.parts(candidate.id, servers) {
+                            try await whole(Subsonic.url(server, "stream", ["id": id, "format": "raw"]), to: part)
+                        } else { continue }
+                        let file = try AVAudioFile(forReading: part)
+                        let codec = file.fileFormat.streamDescription.pointee.mFormatID
+                        if [kAudioFormatFLAC, kAudioFormatAppleLossless, kAudioFormatLinearPCM].contains(codec) {
+                            upgraded = true
+                            break
+                        }
+                    } catch {
+                        try Task.checkCancellation()
+                    }
+                    try? FileManager.default.removeItem(at: part)
+                }
+            }
+            if !upgraded {
+                for attempt in 0..<3 {
+                    do { try await ranged(YouTubeMusic.address(song, light: light), to: part); break } catch {
+                        // YouTube sometimes refuses an address it has just handed out. A fresh one usually works.
+                        if attempt == 2 { throw error }
+                        try await Task.sleep(for: .milliseconds(700 * (attempt + 1)))
+                    }
                 }
             }
         } else {
