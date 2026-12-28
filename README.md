@@ -61,7 +61,7 @@ Everything is on the [releases page](https://github.com/Velqoradevs/appy-music/r
 |---|---|---|
 | **Android** 10 or newer, and **Android TV** | `AppyMusic-1.2.1-Android.apk` | Open the file and allow installing from it. Works on every phone, 32-bit ones too, and on a TV, where it opens made for the remote. On the TV, open `velqoradevs.github.io/appy-music/tv` in a web browser or in the Downloader app. |
 | **Android**, smaller download | `AppyMusic-1.2.1-Android-arm64.apk` | For most phones from the last few years. |
-| **iPhone**, iOS 18 or newer | `AppyMusic-1.2.1-iPhone.ipa` | See [On an iPhone](#on-an-iphone) below: Apple does not let an app be installed straight from a website. |
+| **iPhone**, iOS 18 or newer | [`AppyMusic-1.2.0-iPhone.ipa`](https://github.com/Velqoradevs/appy-music/releases/download/v1.2.0/AppyMusic-1.2.0-iPhone.ipa), with 1.2.1 to follow | See [On an iPhone](#on-an-iphone) below: Apple does not let an app be installed straight from a website. |
 | **Windows** 10 or 11 | `AppyMusic-1.2.1-Windows.exe` | Run it. Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*. |
 | **macOS**, Apple silicon | `AppyMusic-1.2.1-macOS-AppleSilicon.zip` | Unzip it and follow `READ ME FIRST.txt`. |
 | **macOS**, Intel | `AppyMusic-1.2.1-macOS-Intel.zip` | The same. |
@@ -129,7 +129,7 @@ These steps come from each project's own guide in December 2026. Appy Music has 
 - **YouTube Music**: search and play, with Google sign-in for your playlists and home feed. Make, fill and delete your account's playlists. On some networks YouTube only plays songs for people who are signed in.
 - **Lossless**: your own FLAC files play as they are. Add your own music server to stream more.
 - **Lyrics** that follow the song word by word, from LRCLIB and several other providers, looked up ahead of time and kept.
-- **Ambient Mode**: the time, the cover and the words being sung, on a quiet screen. The sound runs around the cover in its own colours, and the cover moves with the beat. On every device.
+- **Ambient Mode**: the time, the cover and the words being sung, on a quiet screen. The sound runs around the cover in its own colours, and the cover moves with the beat.
 - **Mix Into the Next Song Now**, from any point in a song.
 - **Canvas**: looping videos behind the player (not on iPhone).
 - **Liquid glass** design, with light and dark themes, and a player whose cover fills the screen and melts into its own colours.
