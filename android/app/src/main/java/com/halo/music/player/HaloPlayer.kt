@@ -313,7 +313,7 @@ class HaloPlayer(
                 show(here.uid)
             } else if (fetched.isFailure) {
                 failedLoad = item.uid to positionMs
-                val message = playbackFailure(fetched.exceptionOrNull(), youtube.connected())
+                val message = playbackFailure(fetched.exceptionOrNull(), youtube.connected(), com.halo.music.HaloApp.get().google.session.value != null)
                 android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
                 setPlaying(false)
             } else {
@@ -1108,12 +1108,13 @@ class HaloPlayer(
 internal fun retryPosition(failure: Pair<Long, Long>?, uid: Long?, loading: Boolean): Long? =
     failure?.takeIf { !loading && it.first == uid }?.second
 
-internal fun playbackFailure(error: Throwable?, connected: Boolean): String {
+internal fun playbackFailure(error: Throwable?, connected: Boolean, signedIn: Boolean = false): String {
     if (!connected) return "Offline. Reconnect and tap Play."
     val reasons = generateSequence(error) { it.cause }.take(8).joinToString(" ") { it.message.orEmpty() }
     return when {
-        reasons.contains("temporarily bl", true) || "429" in reasons -> "YouTube limited playback. Try again later."
-        reasons.contains("sign in", true) -> "YouTube requires sign-in. Check your account."
+        "429" in reasons -> "YouTube limited playback. Try again later."
+        reasons.contains("temporarily bl", true) || reasons.contains("sign in", true) ->
+            if (signedIn) "YouTube refused this song, even signed in. Trying again later often helps." else "YouTube wants a sign-in on this network. Sign in under Accounts, then tap Play."
         "403" in reasons -> "Playback refused. Tap Play to retry."
         else -> "Song unavailable. Tap Play to retry."
     }

@@ -17,6 +17,7 @@ Appy Music is free software under the GNU General Public License v3.0. See [LICE
 | Glass measurements | Dimitry Kozlov | MIT |
 | Oil lens effect | after Travis Fischer | MIT |
 | YouTube Music access | [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) | GPL-3.0 |
+| Reading YouTube's player | [YouTube.js](https://github.com/LuanRT/YouTube.js), LuanRT | MIT |
 | Beat and vocal models | Beat This! and open-unmix | MIT |
 | Typeface | Inter | OFL-1.1 |
 

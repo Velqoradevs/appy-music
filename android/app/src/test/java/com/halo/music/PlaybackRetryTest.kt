@@ -14,7 +14,8 @@ class PlaybackRetryTest {
         assertNull(retryPosition(null, 1L, false))
     }
     @Test fun messages() {
-        assertTrue(playbackFailure(IOException("YouTube probably temporarily blocked"), true).contains("later"))
+        assertTrue(playbackFailure(IOException("YouTube probably temporarily blocked"), true).contains("Sign in under Accounts"))
+        assertTrue(playbackFailure(IOException("YouTube probably temporarily blocked"), true, signedIn = true).contains("later"))
         assertTrue(playbackFailure(IOException("network", IOException("HTTP 429")), true).contains("later"))
         assertTrue(playbackFailure(null, false).contains("Offline"))
         assertTrue(playbackFailure(IOException("timeout"), true).contains("Play"))

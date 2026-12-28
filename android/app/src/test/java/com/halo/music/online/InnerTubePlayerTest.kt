@@ -31,10 +31,22 @@ class InnerTubePlayerTest {
     @Test fun ignoresUnsupportedAndUnsafeAddresses() {
         val response = reply("""
             {"mimeType":"audio/mp4","bitrate":128000,"signatureCipher":"encoded"},
+            {"mimeType":"audio/mp4","bitrate":128000,"signatureCipher":"s=abc&sp=sig&url=https%3A%2F%2Fgooglevideo.com.invalid%2Fa"},
             {"mimeType":"audio/webm","bitrate":100000,"url":"https://googlevideo.com.invalid/a"},
             {"mimeType":"audio/webm","bitrate":100000,"url":"http://audio.googlevideo.com/b"}
         """)
         assertNull(playerAudio(response, id, 170))
+    }
+
+    @Test fun keepsTheCipherOfAnAddressThatHasOne() {
+        val cipher = "s=abc&sp=sig&url=https%3A%2F%2Faudio.googlevideo.com%2Fvideoplayback%3Fid%3D1"
+        val found = playerAudio(reply("""{"mimeType":"audio/mp4","averageBitrate":128000,"signatureCipher":"$cipher"}"""), id, 170)
+        assertEquals(AudioAddress("https://audio.googlevideo.com/videoplayback?id=1", 128, null, cipher), found)
+    }
+
+    @Test fun findsThePlayersName() {
+        assertEquals("4c4e7363", PlayerDecoder.nameIn("""scriptUrl = 'https:\/\/www.youtube.com\/s\/player\/4c4e7363\/www-widgetapi.vflset\/www-widgetapi.js'"""))
+        assertNull(PlayerDecoder.nameIn("nothing here"))
     }
 
     @Test fun refreshesExpiredAddressBeforeFallingBack() = runBlocking {

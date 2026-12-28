@@ -162,7 +162,7 @@ class YouTubeMusic(private val context: Context) {
         val part = File(to.path + ".part")
         try {
             val stream = fetchAudio(
-                resolve = { try { playerAudio(app.google.player(id), id, ceiling(quality)) } catch (_: SessionExpired) { null } },
+                resolve = { ask(id, quality) },
                 extract = { extractAudio(id, quality) },
                 transfer = { download(it, part) },
             )
@@ -171,6 +171,19 @@ class YouTubeMusic(private val context: Context) {
         } finally {
             if (part.exists()) part.delete()
         }
+    }
+
+    /** As YouTube Music's own page would ask, with the listener's sign-in where there is one: some networks are turned away without it. */
+    private suspend fun ask(id: String, quality: Int): AudioAddress? {
+        val found = try { playerAudio(HaloApp.get().google.player(id, decoder.timestamp()), id, ceiling(quality)) } catch (_: SessionExpired) { null } ?: return null
+        val cipher = found.cipher ?: return found
+        val url = decoder.address(cipher)
+        if (!isAudioHost(url)) throw IOException("Unexpected address")
+        return found.copy(url = url, cipher = null)
+    }
+
+    private val decoder by lazy {
+        PlayerDecoder(context) { url -> Http.execute(Request.newBuilder().get(url).build()).let { if (it.responseCode() == 200) it.responseBody() else throw IOException("HTTP ${it.responseCode()}") } }
     }
 
     private fun extractAudio(id: String, quality: Int): AudioAddress {
@@ -202,6 +215,7 @@ class YouTubeMusic(private val context: Context) {
                     connection.setRequestProperty("Range", "bytes=$at-${at + CHUNK - 1}")
                     val code = connection.responseCode
                     if (code == 416 && at > 0 && total == null) break
+                    if (code == 403) decoder.stale()
                     if (code != 200 && code != 206) throw IOException("HTTP $code")
                     if (code == 200 && at > 0) throw IOException("Server ignored audio range")
                     val range = connection.getHeaderField("Content-Range")

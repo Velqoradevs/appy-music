@@ -7,7 +7,8 @@ import kotlinx.serialization.json.contentOrNull
 import java.io.IOException
 import java.net.URI
 
-internal data class AudioAddress(val url: String, val kbps: Int, val bytes: Long? = null)
+/** Where a song's sound is. With a [cipher], [url] is not usable until that has been read. */
+internal data class AudioAddress(val url: String, val kbps: Int, val bytes: Long? = null, val cipher: String? = null)
 
 internal class PlaybackDenied(message: String) : IOException(message)
 
@@ -16,31 +17,33 @@ internal class SessionExpired : IOException("YouTube Music asked you to sign in 
 
 private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
 
-/** Only accept direct audio URLs returned for this track. The extractor handles other formats. */
+/** Only accept YouTube's own audio addresses, and only for this track. */
 internal fun playerAudio(reply: JsonObject, id: String, ceiling: Int): AudioAddress? {
     val status = (reply["playabilityStatus"] as? JsonObject)?.text("status") ?: return null
     if (status == "LOGIN_REQUIRED") throw PlaybackDenied("YouTube requires sign in")
-    // Without the web player's own page this answers UNPLAYABLE for ordinary songs, so it says nothing about the song.
+    // An out-of-date request is answered UNPLAYABLE for ordinary songs, so the extractor has its say as well.
     if (status != "OK") return null
     if ((reply["videoDetails"] as? JsonObject)?.text("videoId") != id) return null
     val formats = (reply["streamingData"] as? JsonObject)?.get("adaptiveFormats") as? JsonArray ?: return null
     val audio = formats.mapNotNull { item ->
         val format = item as? JsonObject ?: return@mapNotNull null
         if (format.text("mimeType")?.substringBefore(';') !in setOf("audio/mp4", "audio/webm")) return@mapNotNull null
-        val url = format.text("url") ?: return@mapNotNull null
-        val uri = runCatching { URI(url) }.getOrNull() ?: return@mapNotNull null
-        if (uri.scheme != "https" || uri.host?.endsWith(".googlevideo.com") != true || uri.userInfo != null) return@mapNotNull null
+        val cipher = format.text("signatureCipher").takeIf { format.text("url") == null }
+        val url = format.text("url") ?: cipher?.split('&')?.firstOrNull { it.startsWith("url=") }?.let { java.net.URLDecoder.decode(it.drop(4), "UTF-8") } ?: return@mapNotNull null
+        if (!isAudioHost(url)) return@mapNotNull null
         val rate = (format.text("averageBitrate") ?: format.text("bitrate"))?.toIntOrNull() ?: return@mapNotNull null
         if (rate < 1000) return@mapNotNull null
         val bytes = format.text("contentLength")?.toLongOrNull()?.takeIf { it > 0 }
-        AudioAddress(url, rate / 1000, bytes)
+        AudioAddress(url, rate / 1000, bytes, cipher)
     }
     return YouTubeMusic.withinRate(audio, ceiling) { it.kbps }
 }
 
+internal fun isAudioHost(url: String): Boolean = runCatching { URI(url) }.getOrNull()?.let { it.scheme == "https" && it.host?.endsWith(".googlevideo.com") == true && it.userInfo == null } == true
+
 /** Refresh a stale address once. Never retry a refusal or a rate limit through a different client. */
 internal suspend fun fetchAudio(
-    resolve: () -> AudioAddress?,
+    resolve: suspend () -> AudioAddress?,
     extract: () -> AudioAddress,
     transfer: suspend (AudioAddress) -> Unit,
 ): AudioAddress {

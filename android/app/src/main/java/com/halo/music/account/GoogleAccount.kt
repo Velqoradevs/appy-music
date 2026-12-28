@@ -164,8 +164,12 @@ class GoogleAccount(private val secure: SecureStore, private val youtube: YouTub
 
     // ---- Requests ----
 
-    internal fun player(videoId: String): JsonObject = post("player") {
+    /** How [videoId] may be played, asked as the listener where they are signed in. [stamp] says which player will read the answer. */
+    internal fun player(videoId: String, stamp: Int): JsonObject = post("player") {
         put("videoId", videoId)
+        put("contentCheckOk", true)
+        put("racyCheckOk", true)
+        putJsonObject("playbackContext") { putJsonObject("contentPlaybackContext") { put("signatureTimestamp", stamp) } }
     }
 
     private fun browse(id: String) = post("browse") { put("browseId", id) }
