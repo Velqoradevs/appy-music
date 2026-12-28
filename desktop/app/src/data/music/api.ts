@@ -345,6 +345,14 @@ export async function createPlaylist(title: string, videoIds: string[], descript
   return id;
 }
 
+export async function changeAccountPlaylist(id: string, add?: string) {
+  const playlistId = id.replace(/^VL/, '');
+  if (!/^PL[\w-]+$/.test(playlistId)) throw new Error('Choose a personal YouTube Music playlist.');
+  const yt = await getSignedInnertube();
+  if (add) await yt.playlist.addVideos(playlistId, [add]);
+  else await yt.playlist.delete(playlistId);
+}
+
 // ---- AutoPlay (phase 6) -------------------------------------------------------------
 
 /**

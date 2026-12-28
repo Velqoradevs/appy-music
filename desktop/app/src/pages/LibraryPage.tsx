@@ -1,3 +1,4 @@
+import { AccountPlaylist } from '@/components/music/AccountPlaylist';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
@@ -72,6 +73,7 @@ export default function LibraryPage() {
   return (
     <>
       <PageHeader title={title} />
+      {section === 'playlists' && <AccountPlaylist />}
       {section === 'songs' && tracks.length > 0 && (
         <div className="mx-(--body-gutter) flex items-center gap-3 py-2">
           <label>Sort by <select className="rounded-md bg-quaternary p-2" value={sort} onChange={e => {

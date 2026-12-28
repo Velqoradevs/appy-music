@@ -1,3 +1,4 @@
+import { AccountPlaylist } from '@/components/music/AccountPlaylist';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useParams } from 'react-router';
 import { AlbumActions, playlistShareUrl, useTrackListControls } from '@/components/music/AlbumActions';
@@ -43,6 +44,7 @@ export default function PlaylistPage() {
   const context = { source: { title: header.title, type: 'playlist' as const, id } };
   return (
     <>
+      {/^(VL)?PL/.test(id) && (tracks.length === 0 || tracks.some(t=>t.removal)) && <AccountPlaylist key={id} id={id} title={header.title} />}
       <DetailHeader
         info={header}
         source={context.source}
