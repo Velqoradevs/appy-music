@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Velqoradevs/appy-music/releases/latest"><b>Download Appy Music 1.2.0</b></a> · <a href="https://velqoradevs.github.io/appy-music/"><b>Website</b></a>
+  <a href="https://github.com/Velqoradevs/appy-music/releases/latest"><b>Download Appy Music 1.2.1</b></a> · <a href="https://velqoradevs.github.io/appy-music/"><b>Website</b></a>
 </p>
 
 ## Screenshots
@@ -17,13 +17,14 @@
 
 <table align="center">
 <tr><td align="center"><img src="docs/android-player.png" alt="The player" width="250"><br>The player</td><td align="center"><img src="docs/android-home.png" alt="Home" width="250"><br>Home</td><td align="center"><img src="docs/android-lyrics.png" alt="Lyrics, word by word" width="250"><br>Lyrics, word by word</td></tr>
-<tr><td align="center"><img src="docs/android-ambient.png" alt="Ambient Mode" width="250"><br>Ambient Mode</td><td align="center"><img src="docs/android-downloads.png" alt="Downloads" width="250"><br>Downloads</td><td align="center"><img src="docs/android-settings.png" alt="Settings" width="250"><br>Settings</td></tr>
+<tr><td align="center"><img src="docs/android-ambient.png" alt="Ambient Mode, moving with the song" width="250"><br>Ambient Mode, moving with the song</td><td align="center"><img src="docs/android-search.png" alt="One search for everything" width="250"><br>One search for everything</td><td align="center"><img src="docs/android-settings.png" alt="Settings" width="250"><br>Settings</td></tr>
 </table>
 
 ### Android TV
 
 <table align="center">
 <tr><td align="center"><img src="docs/tv-home.png" alt="Home, with a remote" width="420"><br>Home, with a remote</td><td align="center"><img src="docs/tv-player.png" alt="The player and lyrics" width="420"><br>The player and lyrics</td></tr>
+<tr><td align="center" colspan="2"><img src="docs/tv-ambient.png" alt="Ambient Mode on a TV" width="560"><br>Ambient Mode</td></tr>
 </table>
 
 ### iPhone
@@ -37,13 +38,13 @@
 
 <table align="center">
 <tr><td align="center"><img src="docs/windows-player.png" alt="A full cover that melts into its colours" width="420"><br>A full cover that melts into its colours</td><td align="center"><img src="docs/windows-home.png" alt="Home, under liquid glass" width="420"><br>Home, under liquid glass</td></tr>
-<tr><td align="center"><img src="docs/windows-ambient.png" alt="Ambient Mode" width="420"><br>Ambient Mode</td><td align="center"><img src="docs/windows-menu.png" alt="Mix into the next song now" width="420"><br>Mix into the next song now</td></tr>
+<tr><td align="center"><img src="docs/windows-ambient.png" alt="Ambient Mode, in the colours of the cover" width="420"><br>Ambient Mode, in the colours of the cover</td><td align="center"><img src="docs/windows-menu.png" alt="Mix into the next song now" width="420"><br>Mix into the next song now</td></tr>
 </table>
 
 ### macOS
 
 <table align="center">
-<tr><td align="center"><img src="docs/mac-player.png" alt="The player, on a real Mac" width="420"><br>The player, on a real Mac</td><td align="center"><img src="docs/mac-ambient.png" alt="Ambient Mode" width="420"><br>Ambient Mode</td></tr>
+<tr><td align="center"><img src="docs/mac-player.png" alt="The player, on a real Mac" width="420"><br>The player, on a real Mac</td><td align="center"><img src="docs/mac-ambient.png" alt="Ambient Mode, the same on every computer" width="420"><br>Ambient Mode, the same on every computer</td></tr>
 </table>
 
 ### Linux
@@ -58,15 +59,15 @@ Everything is on the [releases page](https://github.com/Velqoradevs/appy-music/r
 
 | Your device | File | To install |
 |---|---|---|
-| **Android** 10 or newer, and **Android TV** | `AppyMusic-1.2.0-Android.apk` | Open the file and allow installing from it. Works on every phone, 32-bit ones too, and on a TV, where it opens made for the remote. On the TV, open `velqoradevs.github.io/appy-music/tv` in a web browser or in the Downloader app. |
-| **Android**, smaller download | `AppyMusic-1.2.0-Android-arm64.apk` | For most phones from the last few years. |
-| **iPhone**, iOS 18 or newer | `AppyMusic-1.2.0-iPhone.ipa` | See [On an iPhone](#on-an-iphone) below: Apple does not let an app be installed straight from a website. |
-| **Windows** 10 or 11 | `AppyMusic-1.2.0-Windows.exe` | Run it. Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*. |
-| **macOS**, Apple silicon | `AppyMusic-1.2.0-macOS-AppleSilicon.zip` | Unzip it and follow `READ ME FIRST.txt`. |
-| **macOS**, Intel | `AppyMusic-1.2.0-macOS-Intel.zip` | The same. |
-| **Linux**, KDE neon, Ubuntu 24.04 and Debian | `AppyMusic-1.2.0-Linux.deb` | `sudo apt install ./AppyMusic-1.2.0-Linux.deb` |
-| **Linux**, any system | `AppyMusic-1.2.0-Linux.AppImage` | Allow it to run (Properties, Permissions, or `chmod +x`), then open it. |
-| **Linux**, without packages | `AppyMusic-1.2.0-Linux.tar.gz` | Unpack it and run `appy-music`. |
+| **Android** 10 or newer, and **Android TV** | `AppyMusic-1.2.1-Android.apk` | Open the file and allow installing from it. Works on every phone, 32-bit ones too, and on a TV, where it opens made for the remote. On the TV, open `velqoradevs.github.io/appy-music/tv` in a web browser or in the Downloader app. |
+| **Android**, smaller download | `AppyMusic-1.2.1-Android-arm64.apk` | For most phones from the last few years. |
+| **iPhone**, iOS 18 or newer | `AppyMusic-1.2.1-iPhone.ipa` | See [On an iPhone](#on-an-iphone) below: Apple does not let an app be installed straight from a website. |
+| **Windows** 10 or 11 | `AppyMusic-1.2.1-Windows.exe` | Run it. Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*. |
+| **macOS**, Apple silicon | `AppyMusic-1.2.1-macOS-AppleSilicon.zip` | Unzip it and follow `READ ME FIRST.txt`. |
+| **macOS**, Intel | `AppyMusic-1.2.1-macOS-Intel.zip` | The same. |
+| **Linux**, KDE neon, Ubuntu 24.04 and Debian | `AppyMusic-1.2.1-Linux.deb` | `sudo apt install ./AppyMusic-1.2.1-Linux.deb` |
+| **Linux**, any system | `AppyMusic-1.2.1-Linux.AppImage` | Allow it to run (Properties, Permissions, or `chmod +x`), then open it. |
+| **Linux**, without packages | `AppyMusic-1.2.1-Linux.tar.gz` | Unpack it and run `appy-music`. |
 
 The Android app has been run on real phones, and its TV side on an emulator, not yet on a real TV. DAC output has not been tried with a real DAC. The Windows, macOS and Linux apps are installed and started automatically before they are published: on Windows, on Apple silicon and Intel Macs, on Ubuntu 24.04 and on KDE neon. Sound and sign-in have not been tried on a real Mac. The iPhone app is tested in Apple's simulator, not yet on a real iPhone, and playing YouTube Music songs there has not been tested. If something does not work, please [open an issue](https://github.com/Velqoradevs/appy-music/issues).
 
@@ -125,10 +126,10 @@ These steps come from each project's own guide in December 2026. Appy Music has 
 
 **On every device**
 - **Automix**: finds the tempo, beat, key and vocals of each song on your own device, then blends one into the next.
-- **YouTube Music**: search and play, with Google sign-in for your playlists and home feed.
+- **YouTube Music**: search and play, with Google sign-in for your playlists and home feed. Make, fill and delete your account's playlists. On some networks YouTube only plays songs for people who are signed in.
 - **Lossless**: your own FLAC files play as they are. Add your own music server to stream more.
 - **Lyrics** that follow the song word by word, from LRCLIB and several other providers, looked up ahead of time and kept.
-- **Ambient Mode**: the time, the cover and the line being sung, on a quiet screen.
+- **Ambient Mode**: the time, the cover and the words being sung, on a quiet screen. The sound runs around the cover in its own colours, and the cover moves with the beat. On every device.
 - **Mix Into the Next Song Now**, from any point in a song.
 - **Canvas**: looping videos behind the player (not on iPhone).
 - **Liquid glass** design, with light and dark themes, and a player whose cover fills the screen and melts into its own colours.
