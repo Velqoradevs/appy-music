@@ -20,8 +20,7 @@ export interface DesktopSettings {
   bitPerfectAutoExternalOnly?: boolean;
 }
 
-/** Bit-Perfect is Windows-only (WASAPI Exclusive). */
-export type ExclusiveBackend = 'wasapi' | 'none';
+export type ExclusiveBackend = 'wasapi' | 'alsa' | 'coreaudio' | 'none';
 
 export interface ExclusiveCapabilities {
   platform: string;
@@ -204,6 +203,7 @@ export interface LinkedList {
 interface DesktopApi {
   platform: string;
   links?: {
+    search?(text: string): Promise<LinkedTrack[]>;
     /** Reads a public playlist or album from its link; `error` is ready to show. */
     read(text: string): Promise<LinkedList | { error: string }>;
   };
@@ -323,7 +323,7 @@ export interface UpdateSnapshot {
   available: AvailableUpdate | null;
   download: UpdateDownload;
   /** How Install works here: nsis (Windows), dmg (macOS), appimage or deb (Linux). */
-  installKind: 'nsis' | 'dmg' | 'appimage' | 'deb';
+  installKind: 'nsis' | 'dmg' | 'appimage' | 'deb' | 'archive';
 }
 
 export const desktop: DesktopApi | null =
@@ -369,13 +369,7 @@ const exclusiveSupportedKey = ['desktop', 'exclusiveSupported'] as const;
 const exclusiveCapabilitiesKey = ['desktop', 'exclusiveCapabilities'] as const;
 export const exclusiveDevicesKey = ['desktop', 'exclusiveDevices'] as const;
 
-/**
- * Bit-Perfect is hidden for now: Settings → Playback leaves out its section,
- * and the app reads the setting as off everywhere, so nobody is left with it
- * switched on and no way to switch it off. The saved choice is kept in the
- * desktop settings file; set this back to false to bring it all back.
- */
-export const BIT_PERFECT_HIDDEN = true;
+export const BIT_PERFECT_HIDDEN = false;
 
 function withHiddenFeatures(settings: DesktopSettings | null): DesktopSettings | null {
   return settings && BIT_PERFECT_HIDDEN ? { ...settings, bitPerfectAudio: false } : settings;

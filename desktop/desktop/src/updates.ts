@@ -1,5 +1,5 @@
 import { app, ipcMain, net, shell, type BrowserWindow } from 'electron';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { chmod, copyFile, rename, rm } from 'node:fs/promises';
@@ -45,7 +45,8 @@ const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const PROGRESS_INTERVAL_MS = 150;
 
 const installKind: InstallKind =
-  process.platform === 'win32' ? 'nsis' : process.platform === 'darwin' ? 'dmg' : process.env.APPIMAGE ? 'appimage' : 'deb';
+  process.platform === 'win32' ? 'nsis' : process.platform === 'darwin' ? 'dmg' : process.env.APPIMAGE ? 'appimage' :
+    spawnSync('/usr/bin/dpkg-query', ['-S', process.execPath], { timeout: 1500 }).status === 0 ? 'deb' : 'archive';
 
 let available: AvailableUpdate | null = null;
 let download: UpdateDownload = { state: 'idle' };
@@ -233,6 +234,9 @@ async function install(): Promise<boolean> {
       app.quit();
       return true;
     }
+    case 'archive':
+      shell.showItemInFolder(file);
+      return true;
     case 'deb': {
       const error = await shell.openPath(file);
       if (error) throw new Error(error);

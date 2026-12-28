@@ -1,3 +1,4 @@
+import { externalPlayer } from './externalPlayer';
 import { app, net } from 'electron';
 import { existsSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -5,8 +6,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
-/** Bit-Perfect is Windows-only (WASAPI Exclusive); macOS and Linux keep the shared Chromium output. */
-export type ExclusiveBackend = 'wasapi' | 'none';
+export type ExclusiveBackend = 'wasapi' | 'alsa' | 'coreaudio' | 'none';
 
 export interface ExclusiveCapabilities {
   platform: NodeJS.Platform;
@@ -69,7 +69,7 @@ export interface ExclusiveStartResult {
   state: ExclusiveState;
 }
 
-interface NativeWasapiModule {
+export interface NativeWasapiModule {
   listDevices(): ExclusiveOutputDevice[];
   start(options: {
     path?: string;
@@ -127,6 +127,9 @@ function nativeFilenameForPlatform(platform: NodeJS.Platform): string | null {
 
 function loadNativeAddon(): NativeWasapiModule | null {
   if (nativeCache !== undefined) return nativeCache;
+  if (process.platform === 'linux' || process.platform === 'darwin') {
+    return nativeCache = externalPlayer(process.platform, EMPTY_EXCLUSIVE_STATE);
+  }
   const addonFile = nativeFilenameForPlatform(process.platform);
   if (!addonFile) {
     nativeCache = null;
@@ -159,6 +162,13 @@ export function detectExclusiveCapabilities(
   nativeAvailable = platform === process.platform ? loadNativeAddon() !== null : false,
 ): ExclusiveCapabilities {
   switch (platform) {
+    case 'linux':
+    case 'darwin':
+      return { platform, osName: platform === 'linux' ? 'Linux' : 'macOS',
+        backend: platform === 'linux' ? 'alsa' : 'coreaudio',
+        backendLabel: platform === 'linux' ? 'ALSA hardware' : 'CoreAudio Exclusive',
+        decoderLabel: 'mpv', supported: nativeAvailable,
+        ...(nativeAvailable ? {} : { reason: 'Install mpv and restart Appy Music to use exclusive output.' }) };
     case 'win32':
       return {
         platform,
@@ -177,7 +187,7 @@ export function detectExclusiveCapabilities(
         backendLabel: 'Unsupported OS',
         decoderLabel: 'Unavailable',
         supported: false,
-        reason: 'Bit-Perfect output is only available on Windows (WASAPI Exclusive)',
+        reason: 'Exclusive audio unavailable on this platform',
       };
   }
 }
@@ -240,7 +250,7 @@ export function resolveExclusiveTargetDevice(
   requestedId: string | null | undefined,
   autoExternalOnly: boolean,
 ): { device: ExclusiveOutputDevice | null; reason?: string } {
-  if (devices.length === 0) return { device: null, reason: 'No active Windows audio output devices found' };
+  if (devices.length === 0) return { device: null, reason: 'No supported audio output devices found' };
   const cleanId = typeof requestedId === 'string' && requestedId.trim() ? requestedId.trim() : null;
   if (cleanId) {
     const exact = devices.find((d) => d.id === cleanId);

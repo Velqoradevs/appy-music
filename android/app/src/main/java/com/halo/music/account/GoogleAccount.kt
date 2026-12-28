@@ -71,6 +71,23 @@ class GoogleAccount(private val secure: SecureStore, private val youtube: YouTub
     /** New albums, what is trending and new videos. */
     suspend fun explore(): List<Shelf> = withContext(Dispatchers.IO) { shelves(browse("FEmusic_explore")) }
 
+    suspend fun stationTracks(id: String, audioOnly: Boolean): List<Song> = withContext(Dispatchers.IO) {
+        val panel = post("next") { put("videoId", id); put("playlistId", "RDAMVM$id") }
+        val songs = mutableListOf<Song>()
+        walk(panel) { key, node ->
+            if (key == "playlistPanelVideoRenderer") {
+                val video = node["videoId"].string()
+                val title = runs(node["title"])
+                val artist = runs(node["longBylineText"]).substringBefore(" • ")
+                val duration = runs(node["lengthText"]).split(':').mapNotNull { it.toLongOrNull() }.fold(0L) { total, n -> total * 60 + n }
+                val type = first(node, "musicVideoType").string()
+                if (video != null && title.isNotBlank() && (!audioOnly || type == null || type == "MUSIC_VIDEO_TYPE_ATV"))
+                    songs.add(youtube.online(video, title, artist, duration * 1000, node["thumbnail"]?.let(::biggest)))
+            }
+        }
+        songs.distinctBy { it.id }
+    }
+
     private fun sectionsAfter(page: JsonObject): String? {
         var token: String? = null
         walk(page) { name, node -> if (name == "nextContinuationData") token = node["continuation"].string() ?: token }

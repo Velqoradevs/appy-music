@@ -33,6 +33,23 @@ describe('reading', () => {
     expect(saavnTracks([{ type: 'song', title: 'Tum &quot;Hi&quot;', more_info: { duration: '261', artistMap: { primary_artists: [{ name: 'Arijit' }] } } }, { type: 'album', title: 'No' }])).toEqual([{ title: 'Tum "Hi"', artist: 'Arijit', durationMs: 261000, imageUrl: null }]);
     expect(plain('&#39;&#x41;')).toBe("'A");
   });
+  it('keeps raw offsets and earlier rows when Spotify fails mid-list', async () => {
+    const first = Array.from({length:100}, (_, i) => ({title:i ? 'T'+i : '', subtitle:'A', duration:1}));
+    const offsets: number[] = [];
+    const ask: Ask = async url => {
+      if (url.includes('/embed/')) return ok(embed(first));
+      const {offset} = JSON.parse(new URL(url).searchParams.get('variables')!);
+      offsets.push(offset);
+      if (offset !== 100) throw new Error('offline');
+      const items = [{itemV2:{data:{name:'Last',artists:{items:[{profile:{name:'Artist'}}]}}}}, {}];
+      return ok(JSON.stringify({data:{playlistV2:{content:{items,totalCount:350}}}}));
+    };
+    const list = await readPlaylistLink(`spotify:playlist:${ID}`, ask);
+    expect(offsets).toEqual([100,102]);
+    expect(list.tracks).toHaveLength(100);
+    expect(list.cutShort).toBe(true);
+  });
+
   it('gets a long Spotify list to the end, and says when it could not', async () => {
     const hundred = Array.from({ length: 100 }, (_, i) => ({ title: `S${i}`, subtitle: 'A', duration: 1 }));
     const page = { data: { playlistV2: { content: { totalCount: 101, items: [{ itemV2: { data: { name: 'Last', artists: { items: [{ profile: { name: 'Z' } }] }, trackDuration: { totalMilliseconds: 9 } } } }] } } } };

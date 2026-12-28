@@ -67,6 +67,31 @@ data class GlassLook(
 @Serializable
 data class SavedDac(val key: String, val name: String, val way: Int = 1, val convert: Boolean = true, val fixed: Boolean = false)
 
+/** Sort only the full Songs view. Saved queues and playlists retain their own sequence. */
+internal enum class SongOrder(val key: String, val label: String) {
+    TITLE("title", "Title"), ARTIST("artist", "Artist"), ALBUM("album", "Album"),
+    ADDED("added", "Added"), DURATION("duration", "Length");
+
+    fun sorted(songs: List<Song>, descending: Boolean): List<Song> {
+        val primary: Comparator<Song> = when (this) {
+            TITLE -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+            ARTIST -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.artist }
+            ALBUM -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.album }
+            ADDED -> compareBy { it.addedAt }
+            DURATION -> compareBy { it.durationMs }
+        }
+        val ordered = if (descending) primary.reversed() else primary
+        // Reversing the album order should not play the tracks on each album backwards.
+        val grouped = if (this == ALBUM) ordered.thenBy { it.albumId }.thenBy { it.track } else ordered
+        return songs.sortedWith(grouped.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.artist }.thenBy { it.id })
+    }
+
+    companion object {
+        fun fromKey(key: String) = entries.firstOrNull { it.key == key } ?: TITLE
+    }
+}
+
 @Serializable
 data class Settings(
     val automix: Boolean = true,
@@ -120,6 +145,7 @@ data class Settings(
     val started: Boolean = false,
     /** JioSaavn's catalogue in Search. Its songs play from YouTube Music or a lossless source. */
     val jioSaavn: Boolean = true,
+    val musicOnly: Boolean = true,
     /** Asks the project's page now and then whether there is a newer version. */
     val updateCheck: Boolean = true,
     /** 0 floating capsule with Search beside it, 4 the first one, with all five tabs in the capsule, 1 a normal solid bar across the foot of the screen, with no glass at all, 2 the same bar frosted, 3 a solid floating pill. */
@@ -190,6 +216,9 @@ data class Settings(
     val ambientAfter: Int = 0,
     /** Gain in dB at 60, 230, 910, 3600 and 14000 Hz. */
     val bands: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
+    // Stable keys, independent of the order or wording of the controls.
+    val songsSort: String = "title",
+    val songsDescending: Boolean = false,
 ) {
     /** Every effect that costs a slow phone something is on. */
     val allEffects get() = glassMode != 2 && blurEdges && !reduceMotion && movingBackdrop && beatPulse && mixAmbient && lyricMotion && lyricBlur && marquee && onlineCanvas && !smallCovers

@@ -49,9 +49,7 @@ export default function PlaybackSettingsPage() {
   const exclusiveOn = settings.data?.bitPerfectAudio ?? false;
   const deviceId = settings.data?.bitPerfectDeviceId ?? null;
   const exclusiveState = usePlayer((s) => s.exclusiveState);
-  // Windows-only (WASAPI Exclusive): macOS and Linux never see this section.
-  // Hidden for now (BIT_PERFECT_HIDDEN in desktop.ts).
-  const supportsPlatformAudio = !BIT_PERFECT_HIDDEN && config.desktop && caps?.backend === 'wasapi';
+  const supportsPlatformAudio = !BIT_PERFECT_HIDDEN && config.desktop && caps && caps.backend !== 'none';
 
   const devices = useExclusiveDevices(Boolean(supportsPlatformAudio && exclusiveSupported.data));
 
@@ -219,7 +217,7 @@ export default function PlaybackSettingsPage() {
               <Toggle
                 label={`${caps?.backendLabel ?? 'Exclusive'} Pass-Through`}
                 detail={
-                  'Bypass the Windows audio mixer and send native PCM directly to external speakers or USB DACs at the track’s original sample rate.'
+                  'Request direct output to an external DAC. Lower your amplifier volume before enabling.'
                 }
                 icon={<BitPerfectMark className="h-3 w-[18px]" />}
                 checked={exclusiveOn}
@@ -271,9 +269,8 @@ export default function PlaybackSettingsPage() {
               )}
             </section>
             <p className={settingsUi.footer}>
-              Experimental Windows feature. While WASAPI Exclusive is active, Appy Music locks the chosen DAC at the track’s sample rate and
-              bypasses app digital volume, Crossfade, and Automix DSP. Other Windows apps cannot play to that exclusive endpoint until
-              playback pauses or switches back.
+              Experimental direct output bypasses app volume and mixing effects. Other applications may lose access to
+              the selected device. macOS and Linux require mpv. Supported sample formats depend on the device.
             </p>
           </div>
         )}

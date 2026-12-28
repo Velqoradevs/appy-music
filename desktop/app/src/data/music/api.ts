@@ -375,14 +375,14 @@ export interface Radio {
  * is playing: a music video's station stays on music videos, a song's on the
  * catalogue cuts. The seed's own row says which of the two it is.
  */
-export async function fetchRadio(videoId: string): Promise<Radio> {
+export async function fetchRadio(videoId: string, audioOnly = false): Promise<Radio> {
   const yt = await getMusicClient();
   const panel = await yt.music.getUpNext(videoId, true);
   const rows = panel.contents as unknown as Raw[];
   const seedCut = rows.flatMap(panelCuts).find((cut) => cut.video_id === videoId);
   const seedIsVideo = seedCut ? isMusicVideo(seedCut) : false;
   return {
-    candidates: rows.map((raw) => panelCandidate(raw, seedIsVideo)).filter((c): c is Candidate => c !== null),
+    candidates: rows.map((raw) => panelCandidate(raw, seedIsVideo && !audioOnly)).filter((c): c is Candidate => c !== null),
     seedIsVideo,
   };
 }

@@ -81,6 +81,11 @@ export function pick(wanted: Track, hits: Track[]): Track | null {
 const running = new Set<string>();
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+export async function matchCatalogue(track: LinkedTrack) {
+  const wanted = row(track, 'catalogue');
+  return pick(wanted, await searchSongs([track.title,track.artist].join(' ')));
+}
+
 async function look(wanted: Track): Promise<Track | null | 'failed'> {
   const query = [wanted.title, ...wanted.artists.map((a) => a.name)].join(' ');
   for (const wait of [...WAITS, null]) {

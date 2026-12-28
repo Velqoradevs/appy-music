@@ -25,6 +25,7 @@ import {
 contextBridge.exposeInMainWorld('bitchordDesktop', {
   platform: process.platform,
   links: {
+    search: (text: string) => ipcRenderer.invoke('appy-links:search', text),
     read: (text: string) => ipcRenderer.invoke('appy-links:read', text),
   },
   deviceHeading: () => ipcRenderer.invoke('bitchord-desktop:device-heading'),
@@ -186,8 +187,7 @@ contextBridge.exposeInMainWorld('bitchordDesktop', {
     },
   },
   openExternal: (url: string) => ipcRenderer.send('bitchord-desktop:open-external', url),
-  // Bit-Perfect (WASAPI Exclusive) is Windows-only: elsewhere the page sees no bridge and keeps shared output.
-  exclusiveAudio: process.platform !== 'win32' ? undefined : {
+  exclusiveAudio: !['win32','darwin','linux'].includes(process.platform) ? undefined : {
     supported: () => ipcRenderer.invoke('bitchord-exclusive:supported'),
     capabilities: () => ipcRenderer.invoke('bitchord-exclusive:capabilities'),
     listDevices: () => ipcRenderer.invoke('bitchord-exclusive:devices'),

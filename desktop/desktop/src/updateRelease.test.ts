@@ -10,6 +10,13 @@ const asset = (name: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+it('keeps portable Linux archives separate from package installs', () => {
+  const files = [asset('AppyMusic-1.2.1-Linux.tar.gz'), asset('AppyMusic-1.2.1-Linux.deb')];
+  expect(pickAsset(files, 'archive', 'x64')?.name).toMatch(/tar[.]gz$/);
+  expect(pickAsset(files, 'deb', 'x64')?.name).toMatch(/deb$/);
+  expect(pickAsset(files, 'archive', 'arm64')).toBeNull();
+});
+
 const ASSETS = [
   asset('BitChord-1.12.0-win-x64.exe'),
   asset('BitChord-1.12.0-mac-arm64.dmg'),

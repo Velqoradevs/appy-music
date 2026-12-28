@@ -161,13 +161,13 @@ fun NowPlayingScreen(data: PageData, onDrag: (Float) -> Unit, onDragEnd: (Float)
         androidx.compose.runtime.SideEffect { turn.home = head }
         Box(Modifier.fillMaxSize().onGloballyPositioned { flight?.page = it; turn.page = it })
         val isUp = LocalPlayerUp.current
-        val found by produceState<String?>(null, song.id, settings.online, settings.onlineCanvas, settings.canvasOnMobile) {
+        val found by produceState<String?>(null, song.id, settings.musicOnly, settings.online, settings.onlineCanvas, settings.canvasOnMobile) {
             value = null
             // Nothing is fetched for a player nobody has opened.
             androidx.compose.runtime.snapshotFlow { isUp.value }.first { it }
-            if (settings.online && settings.onlineCanvas && (settings.canvasOnMobile || !HaloApp.get().youtube.metered())) value = com.halo.music.online.OnlineCanvas.find(song)
+            if (!settings.musicOnly && settings.online && settings.onlineCanvas && (settings.canvasOnMobile || !HaloApp.get().youtube.metered())) value = com.halo.music.online.OnlineCanvas.find(song)
         }
-        val canvas = data.user.canvases[song.id] ?: found
+        val canvas = if (settings.musicOnly) null else data.user.canvases[song.id] ?: found
         // The cover stays until the video is really showing.
         var live by remember { mutableStateOf(false) }
         Box(Modifier.fillMaxSize().recordFor(backdrop, LocalGlass.current.mode != GlassMode.OFF)) {
@@ -230,7 +230,7 @@ private val LocalTurn = androidx.compose.runtime.staticCompositionLocalOf<CoverF
 private fun MeltedCover(song: Song, banner: Float, reading: () -> Float, modifier: Modifier) {
     val colors by rememberCoverColors(song)
     val art = HaloApp.get().artwork
-    val soft by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, song.albumId) { art.softOf(song)?.let { value = it.asImageBitmap() } }
+    val soft by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, song.albumId) { value = art.softOf(song)?.asImageBitmap() }
     Box(modifier.background(colors.base).clipToBounds()) {
         Crossfade(soft, Modifier.fillMaxSize(), tween(600), label = "melted") { image ->
             if (image != null) Box(Modifier.fillMaxSize().drawBehind {
@@ -264,15 +264,15 @@ private fun Backdrop(song: Song, data: PageData, still: Boolean) = when (data.us
 @Composable
 internal fun FluidArtwork(song: Song, moving: Boolean, modifier: Modifier) {
     val colors by rememberCoverColors(song)
+    val art = HaloApp.get().artwork
+    val soft by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, song.albumId) { value = art.softOf(song)?.asImageBitmap() }
     var turn by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(moving) {
-        if (!moving) return@LaunchedEffect
+    LaunchedEffect(moving, soft != null) {
+        if (!moving || soft == null) return@LaunchedEffect
         var last = androidx.compose.runtime.withFrameNanos { it }
         // Twenty steps a second are plenty for something this soft and slow.
         while (true) { val at = calmFrame(20); turn += ((at - last) / 1e9f).coerceAtMost(0.1f) * 5f; last = at }
     }
-    val art = HaloApp.get().artwork
-    val soft by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, song.albumId) { art.softOf(song)?.let { value = it.asImageBitmap() } }
     Box(modifier.background(colors.base).clipToBounds()) {
         Crossfade(soft, Modifier.fillMaxSize(), tween(900), label = "backdrop") { image ->
             if (image != null) Box(Modifier.fillMaxSize().drawBehind {
@@ -315,7 +315,11 @@ private fun ArtPane(song: Song, data: PageData, mix: MixView?, backdrop: Backdro
             androidx.compose.animation.core.animate(pulse, 0f, animationSpec = tween(260)) { v, _ -> pulse = v }
             return@LaunchedEffect
         }
-        val analysis = app.analyzer.analysisFor(song)
+        val analysis = if (settings.beatPulse) app.analyzer.analysisFor(song).takeIf { it.isUsable } else null
+        if (analysis == null) {
+            pulse = 0f
+            if (settings.coverShape != 1) return@LaunchedEffect
+        }
         var last = androidx.compose.runtime.withFrameNanos { it }
         while (true) androidx.compose.runtime.withFrameNanos {
             // Sixty steps a second, however fast the screen is.
@@ -323,7 +327,7 @@ private fun ArtPane(song: Song, data: PageData, mix: MixView?, backdrop: Backdro
             if (settings.coverShape == 1) spin = (spin + (it - last) / 1e9f * 22f) % 360f
             val step = ((it - last) / 1e9f).coerceIn(0f, 0.05f)
             last = it
-            if (settings.beatPulse && analysis.isUsable) BeatPhase.at(analysis, app.player.positionMs / 1000.0)?.let { (since, beat) ->
+            if (analysis != null) BeatPhase.at(analysis, app.player.positionMs / 1000.0)?.let { (since, beat) ->
                 // Swells over the first tenth of a second and falls away after, and follows that rather than jumping to it.
                 val rise = (since / 0.1).coerceIn(0.0, 1.0)
                 val target = (rise * rise * (3 - 2 * rise) * exp(-(since - 0.1).coerceAtLeast(0.0) * 3.2 / beat.coerceIn(0.35, 1.0))).toFloat()

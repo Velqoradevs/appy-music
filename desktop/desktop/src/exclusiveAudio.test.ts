@@ -130,13 +130,10 @@ describe('exclusiveAudio device selection', () => {
       supported: true,
     });
 
-    // Windows-only: macOS and Linux never report a backend, even with a stray addon on disk.
     for (const platform of ['darwin', 'linux'] as const) {
-      const caps = detectExclusiveCapabilities(platform, true);
-      expect(caps.backend).toBe('none');
-      expect(caps.supported).toBe(false);
+      expect(detectExclusiveCapabilities(platform, true).backend).toBe(platform === 'darwin' ? 'coreaudio' : 'alsa');
+      expect(detectExclusiveCapabilities(platform, false).supported).toBe(false);
     }
-
     expect(detectExclusiveCapabilities('freebsd', false).supported).toBe(false);
   });
 });

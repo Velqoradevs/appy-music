@@ -32,6 +32,21 @@ class MixTest {
         }
     }
 
+    @Test fun desktopCurveAndPeakProtection() = plans.forEach { plan ->
+        val mix = MixRender(plan)
+        var previous = 0f
+        for (i in 0..1000) {
+            val p = i / 1000f
+            val l = mix.levels(p, 0.6f, 0.6f)
+            assertEquals(kotlin.math.sin(p.toDouble() * Math.PI / 2).toFloat(), l.incoming, 0.00001f)
+            assertEquals(1f, l.incoming * l.incoming + l.outgoing * l.outgoing, 0.00001f)
+            assertTrue(l.incoming - previous in 0f..0.0016f)
+            previous = l.incoming
+            val limited = mix.levels(p, 0.95f, 0.87f)
+            assertTrue(limited.incoming * 0.95f + limited.outgoing * 0.87f <= 1.00001f)
+        }
+    }
+
     @Test fun `the new song is whole by the end`() = plans.forEach { plan ->
         val f = MixRender(plan).filters(1f).incoming
         assertTrue(f.highPass < 21f && f.lowPass > 19_999f, "$plan $f")

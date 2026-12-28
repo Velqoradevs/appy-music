@@ -120,6 +120,7 @@ private fun PlaybackPart(data: PageData) {
                 Toggle("Automix", "Reads tempo, key and vocals on the phone, then mixes one song into the next like a DJ.", s.automix) { v -> store.settings { it.copy(automix = v) } }
                 Choice("Mix Length", listOf(0 to "Auto", 8 to "8 bars", 16 to "16 bars"), s.phraseBars) { v -> store.settings { it.copy(phraseBars = v) } }
                 Choice(if (s.automix) "Fallback Crossfade" else "Crossfade", listOf(0 to "Off", 3 to "3 s", 6 to "6 s", 9 to "9 s", 12 to "12 s"), s.crossfadeSeconds) { v -> store.settings { it.copy(crossfadeSeconds = v) } }
+                Toggle("Music only", "Hide video results and stop Canvas videos.", s.musicOnly) { v -> store.settings { it.copy(musicOnly = v) } }
                 Toggle("Autoplay", "Keep going with similar songs when the queue ends.", s.autoplay) { v -> store.settings { it.copy(autoplay = v) } }
             }
         }

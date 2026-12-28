@@ -46,6 +46,7 @@ import com.music.bitchord.playback.smart.rmsFromLevel
 import com.music.bitchord.playback.smart.stretchReachable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -111,6 +112,7 @@ class HaloPlayer(
     var onListen: (Song, Long) -> Unit = { _, _ -> }
     private var windowStart = 0
     private var fetching: Job? = null
+    private var failedLoad: Pair<Long, Long>? = null
     private var ahead: Job? = null
     private var aheadFor: List<Long> = emptyList()
     private val _loading = MutableStateFlow(false)
@@ -121,6 +123,8 @@ class HaloPlayer(
 
     fun play(songs: List<Song>, start: Int = 0, shuffle: Boolean = false) {
         if (songs.isEmpty()) return
+        extending?.cancel()
+        nextTry = 0L
         val items = songs.map { QueueItem(nextUid++, it) }
         val queue = if (shuffle) {
             ordered = items
@@ -280,6 +284,8 @@ class HaloPlayer(
     private fun startCurrent(positionMs: Long, play: Boolean) {
         dropMix()
         val item = _now.value.item ?: return
+        failedLoad = null
+        fetching?.cancel()
         if (play) playWhenReady = focus.request()
         if (!playWhenReady) focus.idle()
         store.remember(item.song)
@@ -293,10 +299,12 @@ class HaloPlayer(
         _loading.value = true
         publishPlaying()
         invalidateState()
-        fetching?.cancel()
         fetching = scope.launch {
-            val fetched = runCatching { youtube.fetch(item.song) }.onFailure { Log.w(TAG, "Could not fetch ${item.song.title}", it) }
-            if (_now.value.item?.uid != item.uid) return@launch
+            val fetched = runCatching { youtube.fetch(item.song) }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                Log.w(TAG, "Track load failed: ${it.javaClass.simpleName}")
+            }
+            if (!kotlinx.coroutines.currentCoroutineContext().isActive || _now.value.item?.uid != item.uid) return@launch
             _loading.value = false
             // With no internet the queue goes on with the next song that is on the phone.
             val here = _now.value.let { n -> n.queue.drop(n.index + 1).firstOrNull { youtube.isReady(it.song) } }
@@ -304,7 +312,9 @@ class HaloPlayer(
                 android.widget.Toast.makeText(context, "No internet. Playing what is on your phone.", android.widget.Toast.LENGTH_SHORT).show()
                 show(here.uid)
             } else if (fetched.isFailure) {
-                android.widget.Toast.makeText(context, "Couldn't load ${item.song.title}: ${fetched.exceptionOrNull()?.message ?: "no connection"}", android.widget.Toast.LENGTH_LONG).show()
+                failedLoad = item.uid to positionMs
+                val message = playbackFailure(fetched.exceptionOrNull(), youtube.connected())
+                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
                 setPlaying(false)
             } else {
                 active.load(item, positionMs, play = playWhenReady)
@@ -331,6 +341,7 @@ class HaloPlayer(
         if (!settings.autoplay || state.repeat != Repeat.OFF || state.queue.size - state.index > KEEP_AHEAD || extending?.isActive == true) return
         extending = scope.launch {
             val more = runCatching { autoplay(state.queue.map { it.song }) }.onFailure { Log.w(TAG, "Autoplay found nothing", it) }.getOrDefault(emptyList())
+            if (!settings.autoplay || _now.value.repeat != Repeat.OFF || _now.value.queue.lastOrNull() != state.queue.lastOrNull()) return@launch
             val have = _now.value.queue.mapTo(HashSet()) { it.song.id }
             val fresh = more.filter { it.id !in have }
             if (fresh.isEmpty() || _now.value.queue.isEmpty()) return@launch
@@ -474,13 +485,34 @@ class HaloPlayer(
     }
 
     /** Turns loud masters down to a common level. Quiet ones are left alone rather than pushed into clipping. */
-    private fun level() = listOf(active, spare).forEach { deck ->
-        val levels = deck.item?.song?.takeIf { settings.normalize }?.let { analyzer.analysisFor(it).levelWindows }.orEmpty()
-        val rms = levels.flatMap { it.values.asIterable() }.map { rmsFromLevel(it.toDouble()) }.filter { it > 0.01 }
-        val loud = if (rms.isEmpty()) 0.0 else kotlin.math.sqrt(rms.sumOf { it * it } / rms.size)
-        val gain = if (loud > 0) (TARGET_RMS / loud).coerceIn(0.35, 1.0).toFloat() else 1f
-        // Moved a little at a time: a song may be measured while it is playing.
-        deck.gain = if (abs(deck.gain - gain) < 0.02f || deck.fader == 0f) gain else deck.gain + (gain - deck.gain) * 0.12f
+    // The analyser replaces a snapshot when new measurements arrive. Cache only the two live decks.
+    private val measured = java.util.IdentityHashMap<Deck, Pair<TrackAnalysis, Float>>()
+    private fun level() {
+        levelDeck(active)
+        levelDeck(spare)
+    }
+
+    private fun levelDeck(deck: Deck) {
+        val analysis = deck.item?.song?.takeIf { settings.normalize }?.let { analyzer.analysisFor(it) }
+        val cached = measured[deck]
+        val gain = when {
+            analysis == null || analysis.levelWindows.isEmpty() -> 1f
+            cached != null && cached.first === analysis -> cached.second
+            else -> {
+                var sum = 0.0
+                var count = 0
+                for (window in analysis.levelWindows) for (value in window.values) {
+                    val rms = rmsFromLevel(value.toDouble())
+                    if (rms > 0.01) { sum += rms * rms; count++ }
+                }
+                val target = if (count == 0) 1f else (TARGET_RMS / kotlin.math.sqrt(sum / count)).coerceIn(0.35, 1.0).toFloat()
+                measured[deck] = analysis to target
+                target
+            }
+        }
+        if (deck.gain == gain) return
+        val step = if (stage is Stage.Blending) 0.066f else 0.12f
+        deck.gain = if (abs(deck.gain - gain) < 0.02f || deck.fader == 0f) gain else deck.gain + (gain - deck.gain) * step
     }
 
     /** The sound goes to a DAC as it is: one song at a time, with nothing done to it on the way. */
@@ -545,7 +577,7 @@ class HaloPlayer(
         handler.removeCallbacks(tick)
         if (!playWhenReady || _now.value.queue.isEmpty()) return
         val close = stage.let { it is Stage.Blending || it is Stage.Armed && it.plan != null }
-        handler.postDelayed(tick, if (close) FADE_TICK_MS else IDLE_TICK_MS)
+        handler.postDelayed(tick, if (stage is Stage.Blending) FADE_TICK_MS else if (close) 30L else IDLE_TICK_MS)
     }
 
     private fun onTick() {
@@ -668,7 +700,7 @@ class HaloPlayer(
         val ended = out.exo.playbackState == Player.STATE_ENDED || out.exo.playbackState == Player.STATE_IDLE
         val progress = if (ended) 1f else ((out.seconds - s.mix.start) / span).toFloat().coerceIn(0f, 1f)
 
-        val levels = s.mix.render.levels(progress)
+        val levels = s.mix.render.levels(progress, into.gain, out.gain)
         into.fader = levels.incoming
         out.fader = levels.outgoing
         // The filters sit ahead of the sink's buffer, so they are aimed at when they will be heard.
@@ -871,6 +903,9 @@ class HaloPlayer(
 
     private fun setPlaying(play: Boolean) {
         if (play && _now.value.item == null) return
+        if (play) {
+            retryPosition(failedLoad, _now.value.item?.uid, _loading.value)?.let { return startCurrent(it, true) }
+        }
         playWhenReady = play && focus.request()
         if (!playWhenReady) focus.idle()
         if (playWhenReady && active.item != null && active.exo.playbackState == Player.STATE_IDLE) active.exo.prepare()
@@ -1040,7 +1075,7 @@ class HaloPlayer(
         /** About -15 dBFS. */
         const val TARGET_RMS = 0.178
         const val SLEEP_FADE_MS = 6_000L
-        const val FADE_TICK_MS = 30L
+        const val FADE_TICK_MS = 16L
         const val IDLE_TICK_MS = 250L
         /** Seconds before a blend at which the next song is loaded. */
         const val ARM_LEAD = 6.0
@@ -1067,5 +1102,19 @@ class HaloPlayer(
             Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_SET_SHUFFLE_MODE,
             Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA,
         ).build()
+    }
+}
+
+internal fun retryPosition(failure: Pair<Long, Long>?, uid: Long?, loading: Boolean): Long? =
+    failure?.takeIf { !loading && it.first == uid }?.second
+
+internal fun playbackFailure(error: Throwable?, connected: Boolean): String {
+    if (!connected) return "Offline. Reconnect and tap Play."
+    val reasons = generateSequence(error) { it.cause }.take(8).joinToString(" ") { it.message.orEmpty() }
+    return when {
+        reasons.contains("temporarily bl", true) || "429" in reasons -> "YouTube limited playback. Try again later."
+        reasons.contains("sign in", true) -> "YouTube requires sign-in. Check your account."
+        "403" in reasons -> "Playback refused. Tap Play to retry."
+        else -> "Song unavailable. Tap Play to retry."
     }
 }

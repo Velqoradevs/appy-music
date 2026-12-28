@@ -154,42 +154,71 @@ object PlaylistLink {
     private const val PLAYLIST_QUERY = "19ff1327c29e99c208c86d7a9d8f1929cfdf3d3202a0ff4253c821f1901aa94d"
 
     private fun spotify(place: Place): LinkedList {
-        val (list, token) = embed(get("https://open.spotify.com/embed/${if (place.album) "album" else "playlist"}/${place.id}"))
-        if (list.tracks.size < PAGE || place.album) return list
-        // The page stops at 100 songs. The same page's own visitor pass opens the rest.
-        val rest = token?.let { runCatching { rest(place.id, it, list.tracks.size) }.getOrNull() }
-        return LinkedList(list.service, list.name, list.tracks + rest.orEmpty(), cutShort = rest == null)
-    }
-
-    /** Spotify's page for showing a list on other sites, and the visitor pass that comes with it. */
-    internal fun embed(html: String): Pair<LinkedList, String?> {
-        val data = script(html, "__NEXT_DATA__") ?: throw IOException("Spotify's page has changed, so this link cannot be read")
-        val props = data.at("props", "pageProps")
-        val entity = props.at("state", "data", "entity") as? JsonObject ?: throw IOException("That playlist is private, or the link is wrong")
-        val tracks = (entity["trackList"] as? JsonArray).orEmpty().mapNotNull { t ->
-            val title = t.text("title")?.trim()?.ifEmpty { null } ?: return@mapNotNull null
-            LinkedTrack(title, t.text("subtitle").orEmpty().replace('\u00a0', ' ').trim(), t.text("duration")?.toLongOrNull() ?: 0)
-        }
-        return LinkedList(Service.SPOTIFY.title, entity.text("name") ?: entity.text("title") ?: "Spotify Playlist", tracks) to props.at("state", "settings", "session").text("accessToken")
-    }
-
-    private fun rest(id: String, token: String, from: Int): List<LinkedTrack> {
-        val out = ArrayList<LinkedTrack>()
-        var offset = from
-        while (offset < 10_000) {
-            val variables = """{"uri":"spotify:playlist:$id","offset":$offset,"limit":$PAGE,"enableWatchFeedEntrypoint":false}"""
+        val html = get("https://open.spotify.com/embed/${if (place.album) "album" else "playlist"}/${place.id}")
+        return spotifyPages(html, place.album) { offset, token ->
+            val variables = """{"uri":"spotify:playlist:${place.id}","offset":$offset,"limit":$PAGE,"enableWatchFeedEntrypoint":false}"""
             val extensions = """{"persistedQuery":{"version":1,"sha256Hash":"$PLAYLIST_QUERY"}}"""
             val page = json.parseToJsonElement(get(
                 "https://api-partner.spotify.com/pathfinder/v1/query?operationName=fetchPlaylist&variables=${escape(variables)}&extensions=${escape(extensions)}",
                 mapOf("Authorization" to "Bearer $token", "App-platform" to "WebPlayer", "Accept" to "application/json"),
             ))
-            val content = page.at("data", "playlistV2", "content") ?: throw IOException("Spotify sent something unexpected")
-            val (some, seen) = pageOf(content)
-            out += some
-            offset += seen
-            if (seen == 0 || offset >= (content.text("totalCount")?.toIntOrNull() ?: 0)) break
+            page.at("data", "playlistV2", "content") ?: throw IOException("Spotify sent something unexpected")
         }
-        return out
+    }
+
+    private class Preview(val list: LinkedList, val token: String?, val rows: Int, val total: Int?)
+
+    internal fun embed(html: String): Pair<LinkedList, String?> = preview(html).let { it.list to it.token }
+
+    private fun preview(html: String): Preview {
+        val data = script(html, "__NEXT_DATA__") ?: throw IOException("Spotify's page has changed, so this link cannot be read")
+        val props = data.at("props", "pageProps")
+        val entity = props.at("state", "data", "entity") as? JsonObject ?: throw IOException("That playlist is private, or the link is wrong")
+        val rows = (entity["trackList"] as? JsonArray).orEmpty()
+        val tracks = rows.mapNotNull { t ->
+            if (t.text("type") in setOf("episode", "local") || t.text("uri")?.startsWith("spotify:local:") == true) return@mapNotNull null
+            val title = t.text("title")?.trim()?.ifEmpty { null } ?: return@mapNotNull null
+            LinkedTrack(title, t.text("subtitle").orEmpty().replace('\u00a0', ' ').trim(), t.text("duration")?.toLongOrNull() ?: 0)
+        }
+        val list = LinkedList(Service.SPOTIFY.title, entity.text("name") ?: entity.text("title") ?: "Spotify Playlist", tracks)
+        val total = (entity.text("totalCount") ?: entity.text("trackCount"))?.toIntOrNull()?.takeIf { it >= rows.size }
+        return Preview(list, props.at("state", "settings", "session").text("accessToken"), rows.size, total)
+    }
+
+    /** Offsets count raw playlist slots, including unplayable rows. Repeated songs are intentional. */
+    internal fun spotifyPages(html: String, album: Boolean, fetch: (Int, String) -> JsonElement): LinkedList {
+        val first = preview(html)
+        val list = first.list
+        var offset = first.rows
+        var total = first.total
+        if (album || (total == null && offset < PAGE) || total == offset) return list
+        val tracks = list.tracks.toMutableList()
+        fun result(partial: Boolean) = LinkedList(list.service, list.name, tracks, cutShort = partial)
+        val token = first.token?.takeIf { it.isNotBlank() } ?: return result(true)
+        while (offset < 10_000) {
+            val content = try {
+                fetch(offset, token)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: IOException) {
+                return result(true)
+            } catch (_: IllegalArgumentException) {
+                return result(true)
+            }
+            val start = content.at("pagingInfo").text("offset") ?: content.text("offset")
+            if (start != null && start.toIntOrNull() != offset) return result(true)
+            if (content.at("items") !is JsonArray) return result(true)
+            val (songs, rows) = pageOf(content)
+            val reported = content.text("totalCount")?.toIntOrNull()
+            if (reported != null && reported < offset + rows) return result(true)
+            if (reported != null) total = reported
+            tracks += songs
+            offset += rows
+            if (offset == total) return result(false)
+            if (rows == 0) return result(total != null)
+            if (total == null && rows < PAGE) return result(false)
+        }
+        return result(true)
     }
 
     /** The songs on one page of the rest, and how many rows it had, for podcasts and local files are skipped. */
@@ -197,6 +226,8 @@ object PlaylistLink {
         val items = (content.at("items") as? JsonArray).orEmpty()
         return items.mapNotNull { item ->
             val data = item.at("itemV2", "data")
+            if (data.text("__typename") in setOf("Episode", "LocalTrack", "NotFound") ||
+                data.text("uri")?.startsWith("spotify:local:") == true) return@mapNotNull null
             val title = data.text("name")?.trim()?.ifEmpty { null } ?: return@mapNotNull null
             val artists = (data.at("artists", "items") as? JsonArray).orEmpty().mapNotNull { it.at("profile").text("name") }
             if (artists.isEmpty()) return@mapNotNull null

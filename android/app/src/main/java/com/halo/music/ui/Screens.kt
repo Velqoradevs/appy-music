@@ -70,6 +70,7 @@ import com.halo.music.library.Catalog
 import com.halo.music.library.GlassLook
 import com.halo.music.library.Playlist
 import com.halo.music.library.Song
+import com.halo.music.library.SongOrder
 import com.halo.music.library.UserData
 import com.halo.music.library.rememberCoverColors
 import com.halo.music.player.NowPlaying
@@ -78,6 +79,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.launch
+import com.halo.music.online.combined
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
@@ -505,9 +507,11 @@ fun SongsPage(kind: SongKind, data: PageData) {
     val user = data.user
     val downloads = HaloApp.get().downloads
     val kept by downloads.kept.collectAsState()
-    val songs = remember(kind, catalog, user.favourites, user.history, kept) {
+    val order = SongOrder.fromKey(user.settings.songsSort)
+    val descending = user.settings.songsDescending
+    val songs = remember(kind, catalog, user.favourites, user.history, kept, order, descending) {
         when (kind) {
-            SongKind.ALL -> catalog.songs
+            SongKind.ALL -> order.sorted(catalog.songs, descending)
             SongKind.ONLINE -> catalog.online
             SongKind.DOWNLOADS -> catalog.online.filter { it.id in kept }
             SongKind.FAVOURITES -> (catalog.songs + catalog.online).filter { it.id in user.favourites }
@@ -522,6 +526,22 @@ fun SongsPage(kind: SongKind, data: PageData) {
             Label(if (kind == SongKind.FAVOURITES) "Tap the star on a song to keep it here." else if (kind == SongKind.DOWNLOADS) "Tap Download on a playlist or album, or in any song's menu. It then plays with no internet." else "Nothing here yet.", Type.Body, palette.dim,
                 Modifier.fillMaxWidth().padding(40.dp), 3, TextAlign.Center)
         } else {
+            if (kind == SongKind.ALL) item("songs-sort") {
+                val store = HaloApp.get().store
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Label("Sort by", Type.Callout, palette.dim)
+                        Label(if (descending) "Descending" else "Ascending", Type.Callout, palette.accent,
+                            Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                store.settings { it.copy(songsDescending = !it.songsDescending) }
+                            }.padding(vertical = 12.dp))
+                    }
+                    GlassChoice(SongOrder.entries.map { it.ordinal to it.label }, order.ordinal) { index ->
+                        val selected = SongOrder.entries[index]
+                        store.settings { it.copy(songsSort = selected.key) }
+                    }
+                }
+            }
             item("play") { PlayShuffle(songs, download = kind == SongKind.FAVOURITES || kind == SongKind.ONLINE) }
             songRows(songs, data)
         }
@@ -691,6 +711,10 @@ fun SearchPage(data: PageData) {
     val own = any && data.user.settings.sources.any { it.on }
     val jio = any && data.user.settings.jioSaavn
     val online = where == 1 && any || where == 2 && own || where == 3 && jio
+    val musicOnly = data.user.settings.musicOnly
+    var category by rememberSaveable { mutableStateOf(0) }
+    var lists by remember { mutableStateOf(emptyList<Pair<String,String>>()) }
+    androidx.compose.runtime.LaunchedEffect(musicOnly) { if (musicOnly && category == 2) category = 0 }
     var named by remember { mutableStateOf(emptyList<com.halo.music.online.LinkedTrack>()) }
     var charts by remember { mutableStateOf(emptyList<com.halo.music.online.JioSaavn.Chart>()) }
     var starting by remember { mutableStateOf<com.halo.music.online.LinkedTrack?>(null) }
@@ -699,7 +723,8 @@ fun SearchPage(data: PageData) {
     androidx.compose.runtime.LaunchedEffect(where, jio) { if (where == 3 && jio && charts.isEmpty()) runCatching { com.halo.music.online.JioSaavn.charts() }.onSuccess { charts = it } }
     var found by remember { mutableStateOf(emptyList<Song>()) }
     var status by remember { mutableStateOf("") }
-    androidx.compose.runtime.LaunchedEffect(q, where, online) {
+    androidx.compose.runtime.LaunchedEffect(q, where, online, category, jio, musicOnly) {
+        lists = emptyList()
         found = emptyList()
         named = emptyList()
         status = if (where == 3) "Search JioSaavn's catalogue. Songs play from YouTube Music, or in lossless when one of your sources has them." else if (where == 2) "Search the places you added in Music Sources." else "Search millions of songs. They are saved on your phone as they play, so Automix works on them too."
@@ -707,7 +732,21 @@ fun SearchPage(data: PageData) {
         kotlinx.coroutines.delay(450)
         status = "Searching…"
         try {
-            if (where == 3) named = com.halo.music.online.JioSaavn.search(q) else found = if (where == 2) HaloApp.get().sources.search(q) else HaloApp.get().youtube.search(q)
+            val app = HaloApp.get()
+            when {
+                where == 3 -> named = com.halo.music.online.JioSaavn.search(q)
+                where == 2 -> found = app.sources.search(q)
+                category == 1 || category == 2 && !musicOnly -> {
+                    val results = app.youtube.categories(q, category == 2)
+                    lists = results.second
+                    found = results.first
+                }
+                else -> {
+                    val results = app.youtube.combined(q, jio)
+                    found = results.first
+                    named = results.second
+                }
+            }
             if (found.isEmpty() && named.isEmpty()) status = "Nothing found."
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -730,11 +769,23 @@ fun SearchPage(data: PageData) {
             }
         }
         if (any) item("where") {
-            GlassChoice(listOfNotNull(1 to "YT Music", 0 to "My Music", (2 to "Lossless").takeIf { own }, (3 to "JioSaavn").takeIf { jio }), if (online) where else 0, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 40.dp) { where = it }
+            GlassChoice(listOfNotNull(1 to "All", 0 to "My Music", (2 to "Lossless").takeIf { own }, (3 to "JioSaavn").takeIf { jio }), if (online) where else 0, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 40.dp) { where = it; category = 0 }
         }
         if (online) {
+            if (where == 1 && q.isNotEmpty()) item("filters") {
+                GlassChoice(listOfNotNull(0 to "Songs", 1 to "Playlists", (2 to "Videos").takeUnless { musicOnly }), category,
+                    Modifier.padding(horizontal = 20.dp, vertical = 4.dp), 38.dp) { category = it }
+            }
+            if (lists.isNotEmpty()) itemsIndexed(lists, key = { _, list -> list.second }) { _, list ->
+                Row(Modifier.fillMaxWidth().press { data.nav.open(Route.LinkPage(list.second)) }.padding(20.dp)) {
+                    Label(list.first, Type.Body, palette.text)
+                }
+            }
+            if (found.isNotEmpty()) itemsIndexed(found, key = { _, song -> "result-" + song.id }) { _, song ->
+                SongRow(song, { HaloApp.get().player.radio(song) }, { data.nav.sheet = Sheet.SongMenu(song) }, current = data.now.song?.id == song.id, playing = data.now.playing)
+            }
             when {
-                where == 3 && named.isNotEmpty() -> itemsIndexed(named, key = { i, _ -> "js-$i" }) { _, track ->
+                named.isNotEmpty() -> itemsIndexed(named, key = { i, _ -> "js-$i" }) { _, track ->
                     val song = remember(track) { HaloApp.get().youtube.online("js-${track.title}-${track.artist}", track.title, track.artist, track.durationMs, track.thumb) }
                     Row(Modifier.fillMaxWidth().press {
                         if (starting == null) scope.launch {
@@ -757,10 +808,7 @@ fun SearchPage(data: PageData) {
                         Glyph(Icons.Chevron, 14.dp, palette.dim)
                     }
                 }
-                found.isNotEmpty() -> itemsIndexed(found, key = { i, s -> "yt-$i-${s.id}" }) { _, song ->
-                    // One tap starts the song and a station of songs like it.
-                    SongRow(song, { HaloApp.get().player.radio(song) }, { data.nav.sheet = Sheet.SongMenu(song) }, current = data.now.song?.id == song.id, playing = data.now.playing)
-                }
+                found.isNotEmpty() || lists.isNotEmpty() -> Unit
                 else -> item("status") { Label(status, Type.Body, palette.dim, Modifier.fillMaxWidth().padding(50.dp), 3, TextAlign.Center) }
             }
         } else if (q.isEmpty()) {

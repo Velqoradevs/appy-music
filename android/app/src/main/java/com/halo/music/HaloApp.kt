@@ -156,9 +156,9 @@ class HaloApp : Application() {
     /** The next songs for Autoplay: YouTube's own suggestions for an online song, the nearest of your own otherwise. */
     private suspend fun keepGoing(queue: List<Song>): List<Song> {
         val last = queue.lastOrNull() ?: return emptyList()
-        if (last.remoteId != null) return if (store.data.value.settings.online) youtube.similar(last) else emptyList()
+        if (last.remoteId != null) return if (store.data.value.settings.online) youtube.similar(queue.first(), queue) else emptyList()
         val picks = ArrayList<Song>()
-        repeat(5) { nearest(picks.lastOrNull() ?: last, queue + picks)?.let(picks::add) }
+        repeat(5) { nearest(queue.first(), queue + picks)?.let(picks::add) }
         return picks
     }
 
@@ -170,13 +170,14 @@ class HaloApp : Application() {
         return library.catalog.value.songs.asSequence()
             .filter { it.id !in recent }
             .map { song ->
-                var score = Random.nextDouble() * 2
+                var score = Random.nextDouble() * 0.1
                 if (song.genre.isNotEmpty() && song.genre == last.genre) score += 2
-                if (song.artist == last.artist) score += 1
+                if (song.artist.isNotBlank() && song.artist == last.artist) score += 4
+                if (score < 1) return@map song to -100.0
                 if (song.id in favourites) score += 0.7
                 song to score
             }
-            .sortedByDescending { it.second }.take(12)
+            .filter { it.second > 0 }.sortedByDescending { it.second }.take(12)
             .maxByOrNull { (song, score) ->
                 val bpm = analyzer.analysisFor(song).bpm
                 val fits = tempo > 0 && bpm > 0 && stretchReachable(tempo, bpm)

@@ -4,6 +4,7 @@ import type { Track } from '@/data/music/types';
 import { extensionQueryKey } from '@/extension/useExtension';
 import { artworkAtPixels } from '@/lib/artwork';
 import { queryClient } from '@/lib/queryClient';
+import { stationOrder } from "@/playback/queue/stationOrder";
 import { extendStation } from '@/playback/queue/builder';
 import {
   applyJump,
@@ -171,7 +172,7 @@ const DEFAULT_SETTINGS: Settings = {
   automix: false,
   automixBars: 16,
   showNerdStats: false,
-  preferMusicOnly: false,
+  preferMusicOnly: true,
   syncSong: true,
 };
 
@@ -1028,13 +1029,13 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     intent();
     try {
       const { fetchRadio } = await import('@/data/music/api');
-      const { candidates, seedIsVideo } = await fetchRadio(track.videoId);
+      const { candidates, seedIsVideo } = await fetchRadio(track.videoId, musicOnlyActive());
       const now = get();
       // Cancelled or moved on while the station loaded: no longer wanted.
       if (myRadioToken !== radioToken || !now.radioActive || now.queue[now.index]?.track.videoId !== track.videoId) return;
       const extra = extendStation(
         now.queue.map((e) => e.track),
-        candidates,
+        stationOrder(candidates, queryClient.getQueryData(['music','explore']), musicOnlyActive()),
         RADIO_LENGTH,
         seedIsVideo && !musicOnlyActive(),
       );
@@ -1784,11 +1785,11 @@ function refillAutoplay(force = false, anySeed = false): Promise<void> {
   refilling ??= (async () => {
     try {
       const { fetchRadio } = await import('@/data/music/api');
-      const { candidates, seedIsVideo } = await fetchRadio(seed.videoId);
+      const { candidates, seedIsVideo } = await fetchRadio(seed.videoId, musicOnlyActive());
       const current = usePlayer.getState();
       const extra = extendStation(
         current.queue.map((e) => e.track),
-        candidates,
+        stationOrder(candidates, queryClient.getQueryData(['music','explore']), musicOnlyActive()),
         needed,
         // Music-only stations stay on catalogue cuts even when a video seeded them.
         seedIsVideo && !musicOnlyActive(),

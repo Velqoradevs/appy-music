@@ -87,6 +87,9 @@ import com.halo.music.glass.glass
 import com.halo.music.glass.recordFor
 import com.halo.music.library.Artwork
 import com.halo.music.library.Settings
+import com.halo.music.player.Dac
+import com.halo.music.online.combined
+import kotlinx.coroutines.launch
 import com.halo.music.library.Song
 import com.halo.music.library.UserData
 import com.halo.music.ui.Cover
@@ -344,9 +347,25 @@ private fun SearchPage() {
     val app = HaloApp.get()
     var typed by remember { mutableStateOf("") }
     var asked by remember { mutableStateOf("") }
-    val found by produceState<Result<List<Song>>?>(null, asked) {
+    val prefs by app.store.data.collectAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var category by remember { mutableStateOf(0) }
+    var lists by remember { mutableStateOf(emptyList<Pair<String,String>>()) }
+    var other by remember { mutableStateOf(emptyList<com.halo.music.online.LinkedTrack>()) }
+    val found by produceState<Result<List<Song>>?>(null, asked, category, prefs.settings.musicOnly, prefs.settings.jioSaavn) {
+        lists = emptyList()
+        other = emptyList()
         value = null
-        if (asked.isNotBlank()) value = try { Result.success(app.youtube.search(asked)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+        if (asked.isNotBlank()) value = try { if (category == 1 || category == 2 && !prefs.settings.musicOnly) {
+                val results = app.youtube.categories(asked, category == 2)
+                lists = results.second
+                Result.success(results.first)
+            }
+            else {
+                val merged = app.youtube.combined(asked, prefs.settings.jioSaavn)
+                other = merged.second
+                Result.success(merged.first)
+            } } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
     }
     // What is typed is looked for once the typing rests, so the remote needs no separate button.
     LaunchedEffect(typed) { delay(700); asked = typed.trim() }
@@ -361,12 +380,29 @@ private fun SearchPage() {
                 }
             }
         }
+        item { Choice("Search results", "Press to switch category", listOf("Songs","Playlists","Videos")[category]) {
+            category = (category + 1) % (if (prefs.settings.musicOnly) 2 else 3)
+        } }
+        itemsIndexed(lists) { _, list ->
+            Choice(list.first, "YouTube Music", "Play") {
+                scope.launch {
+                    runCatching { app.youtube.playlist(list.second) }.onSuccess { foundList ->
+                        app.player.play(foundList.tracks.mapNotNull { it.song })
+                    }
+                }
+            }
+        }
         val list = found?.getOrNull()
         when {
             asked.isBlank() -> item("hint") { Note("Press OK to type, or use the microphone on your remote's keyboard.") }
             found == null -> item("wait") { Note("Looking…") }
-            list.isNullOrEmpty() -> item("none") { Note("Nothing was found for \u201c$asked\u201d.") }
-            else -> itemsIndexed(list) { _, song -> SongLine(song) { app.player.radio(song) } }
+            list.isNullOrEmpty() && other.isEmpty() && lists.isEmpty() -> item("none") { Note("Nothing was found for \u201c$asked\u201d.") }
+            else -> {
+                itemsIndexed(list.orEmpty()) { _, song -> SongLine(song) { app.player.radio(song) } }
+                itemsIndexed(other) { _, track ->
+                    Choice(track.title, track.artist, "Play") { scope.launch { runCatching { app.playNamed(track) } } }
+                }
+            }
         }
     }
 }
@@ -376,18 +412,45 @@ private fun SettingsPage(s: Settings) {
     val app = HaloApp.get()
     val context = androidx.compose.ui.platform.LocalContext.current
     val session by app.google.session.collectAsState()
+    val attached by Dac.attached.collectAsState()
     fun set(change: (Settings) -> Settings) = app.store.settings(change)
     @Composable fun Switch(title: String, about: String, on: Boolean, change: (Boolean) -> Unit) = Choice(title, about, if (on) "On" else "Off") { change(!on) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 92.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item { Label("Settings", Type.Hero, modifier = Modifier.padding(horizontal = Side, vertical = 10.dp)) }
         item { Choice("YouTube Music", "Your playlists and home feed. A keyboard makes signing in easier.", if (session == null) "Sign In" else "Sign Out", Modifier.focusRequester(LocalFirst.current.at)) { if (session == null) context.startActivity(android.content.Intent(context, com.halo.music.account.LoginActivity::class.java)) else app.google.signOut() } }
         item { Switch("Local Music Only", "Plays just the songs on this TV and its USB drives, and contacts nothing.", s.localOnly) { v -> set { it.copy(online = !v) } } }
+        item { Switch("Music only", "Exclude videos in Search.", s.musicOnly) { v -> set { it.copy(musicOnly = v) } } }
         item { Switch("Automix", "Mixes one song into the next like a DJ.", s.automix) { v -> set { it.copy(automix = v) } } }
         item { Switch("Even Loudness", "Turns loud songs down to match the rest.", s.normalize) { v -> set { it.copy(normalize = v) } } }
         item { Switch("Liquid Glass", "The bar bends the page behind it. Off is lighter for a slower TV.", s.glassMode != 2) { v -> set { it.withGlass(v) } } }
         item { Switch("Auto Optimise", "Lightens effects by itself while frames are being dropped.", s.autoOptimise) { v -> set { it.copy(autoOptimise = v) } } }
         item { Switch("Moving Background", "The colours behind the player drift.", s.movingBackdrop) { v -> set { it.copy(movingBackdrop = v) } } }
         item { Switch("Lyrics Word Fill", "Each word lights up as it is sung.", s.lyricMotion) { v -> set { it.copy(lyricMotion = v) } } }
+        item { Label("DAC and Output", Type.Title, modifier = Modifier.padding(horizontal = Side)) }
+        item { Switch("Prefer USB DAC", "Route audio through USB when connected.", s.preferUsb) { v -> set { it.copy(preferUsb = v) } } }
+        val device = attached
+        if (device != null && s.dacs.none { it.key == device.key }) {
+            item { Choice("Add " + device.name, "Lower amplifier volume before first use.", "Add") { Dac.add(device) } }
+        } else if (s.dacs.isEmpty()) item { Note("Connect a USB DAC to save its settings.") }
+        s.dacs.forEach { dac ->
+            item("name-" + dac.key) {
+                var name by remember(dac.key) { mutableStateOf(dac.name) }
+                var focused by remember { mutableStateOf(false) }
+                BasicTextField(name, { name = it; if (it.isNotBlank()) Dac.update(dac.key) { old -> old.copy(name = it.trim()) } },
+                    Modifier.padding(horizontal = Side).fillMaxWidth().onFocusChanged { focused = it.isFocused }
+                        .border(2.dp, if (focused) Color.White else palette.field, Capsule()).padding(16.dp),
+                    singleLine = true, textStyle = Type.Title.copy(color = palette.text), cursorBrush = SolidColor(palette.accent))
+            }
+            item("driver-" + dac.key) {
+                Choice("Driver", if (device?.key == dac.key) "Connected" else "Disconnected", Dac.way(dac.way).title) {
+                    val ways = listOf(0, 1, 3).filter { Dac.way(it).offered }
+                    Dac.update(dac.key) { it.copy(way = ways[(ways.indexOf(it.way) + 1) % ways.size]) }
+                }
+            }
+            if (dac.way != 0) item { Switch("Convert unsupported rates", "Use the best available sample rate.", dac.convert) { v -> Dac.update(dac.key) { it.copy(convert = v) } } }
+            if (dac.way == 1) item { Switch("Allow fixed level", "Can play at full volume. Lower the amplifier first.", dac.fixed) { v -> Dac.update(dac.key) { it.copy(fixed = v) } } }
+            item("remove-" + dac.key) { Choice("Remove " + dac.name, "Forget saved output settings.", "Remove") { Dac.remove(dac.key) } }
+        }
         item { Label("Appy Music ${com.halo.music.BuildConfig.VERSION_NAME}", Type.Caption, palette.dim, Modifier.padding(horizontal = Side, vertical = 14.dp)) }
     }
 }

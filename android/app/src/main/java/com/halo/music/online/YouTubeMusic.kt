@@ -5,6 +5,7 @@ import android.util.Log
 import com.halo.music.HaloApp
 import com.halo.music.library.Song
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -38,7 +39,6 @@ class YouTubeMusic(private val context: Context) {
     private val cache = File(context.cacheDir, "yt").apply { mkdirs() }
     private val kept = File(context.filesDir, "yt").apply { mkdirs() }
     private val locks = ConcurrentHashMap<String, Mutex>()
-    private val related = ConcurrentHashMap<String, List<Song>>()
     /** The bitrate each saved song came in, in kbps. */
     private val rates by lazy { context.getSharedPreferences("yt-rates", Context.MODE_PRIVATE) }
 
@@ -84,19 +84,29 @@ class YouTubeMusic(private val context: Context) {
     fun isReady(song: Song) = song.remoteId == null || file(song).exists()
     fun isKept(song: Song) = song.remoteId != null && File(kept, Sources.fileName(song.remoteId)).exists()
 
-    /** Songs like [song]: what YouTube suggests after it, and more by the same artist when that is thin. */
-    suspend fun similar(song: Song): List<Song> = withContext(Dispatchers.IO) {
+    suspend fun categories(query: String, videos: Boolean): Pair<List<Song>, List<Pair<String,String>>> = withContext(Dispatchers.IO) {
         started
-        val near = song.remoteId?.takeUnless(Sources::isSource)?.let { id ->
-            related[id] ?: runCatching { songs(StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id").relatedItems) }
-                .getOrDefault(emptyList()).also { related[id] = it }
-        }.orEmpty().filter { it.durationMs in 90_000..480_000 && !Regex("(?i)\\b(mix|playlist|full album|reaction|lyrics compilation|hour)\\b").containsMatchIn(it.title) }
-        // Search answers with proper Music tracks, which mix better than whatever video is trending.
-        val same = runCatching { search(song.artist) }.getOrDefault(emptyList())
-        val radio = runCatching { search("${song.title} ${song.artist} radio similar songs") }.getOrDefault(emptyList())
-        val plain = song.title.lowercase()
-        (0 until maxOf(near.size, same.size, radio.size)).flatMap { listOfNotNull(near.getOrNull(it), same.getOrNull(it), radio.getOrNull(it)) }
-            .distinctBy { it.id }.filter { plain !in it.title.lowercase() && it.id != song.id }.take(12)
+        val kind = if (videos) YoutubeSearchQueryHandlerFactory.MUSIC_VIDEOS else YoutubeSearchQueryHandlerFactory.MUSIC_PLAYLISTS
+        val extractor = ServiceList.YouTube.getSearchExtractor(query, listOf(kind), "")
+        extractor.fetchPage()
+        val items = extractor.initialPage.items
+        songs(items) to items.filterIsInstance<org.schabi.newpipe.extractor.playlist.PlaylistInfoItem>().map { it.name to it.url }.distinctBy { it.second }
+    }
+
+    suspend fun similar(song: Song, history: List<Song>): List<Song> = withContext(Dispatchers.IO) {
+        started
+        val seed = song.remoteId?.takeUnless(Sources::isSource)
+        val artist = async { runCatching { search(song.artist) }.getOrDefault(emptyList()) }
+        val app = HaloApp.get()
+        val only = app.store.data.value.settings.musicOnly
+        val current = history.lastOrNull()?.remoteId?.takeUnless(Sources::isSource) ?: seed
+        val near = current?.let { id -> runCatching { app.google.stationTracks(id, only) }.getOrNull() }.orEmpty()
+        val charts = app.newFeed.state.value.shelves.filter { it.title.contains("trending", true) || it.title.contains("top songs", true) }
+            .flatMap { it.items }.mapNotNull { it.song }
+        val same = artist.await()
+        val hits = charts.map { it.recording() }.toSet()
+        val popular = (near + same).filter { it.recording() in hits }
+        station(song, history, same, near, popular)
     }
 
     suspend fun keep(song: Song) {
@@ -146,7 +156,6 @@ class YouTubeMusic(private val context: Context) {
             var tries = 0
             while (true) try {
             val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
-            related[id] = runCatching { songs(info.relatedItems).filter { it.durationMs < 600_000 } }.getOrDefault(emptyList())
             val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
             val stream = withinRate(streams, ceiling(quality)) { it.averageBitrate }
                 ?: throw IOException("No audio stream for $id")
@@ -158,8 +167,8 @@ class YouTubeMusic(private val context: Context) {
             return
             } catch (e: IOException) {
                 // YouTube sometimes refuses an address it has just handed out. A fresh one usually works.
-                if (++tries >= 3) throw e
-                Thread.sleep(700L * tries)
+                if (++tries >= 3 || e.message?.contains("429") == true || e.message?.contains("temporarily blocked", true) == true) throw e
+                kotlinx.coroutines.delay(700L * tries)
             }
     }
 

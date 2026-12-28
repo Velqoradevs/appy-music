@@ -34,6 +34,7 @@ const INSTALL_HINT: Record<UpdateSnapshot['installKind'], string> = {
   nsis: 'Appy Music will close, update and open again.',
   dmg: 'Appy Music will close and open the installer. Drag Appy Music into Applications to replace this version.',
   appimage: 'Appy Music will restart on the new version.',
+  archive: 'Show the verified archive in your file manager. Extract it to a new folder before quitting.',
   deb: 'Your package installer will open to finish the update.',
 };
 

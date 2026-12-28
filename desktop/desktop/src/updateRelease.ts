@@ -22,7 +22,7 @@ export interface UpdateAsset {
 }
 
 /** How this copy of the app was installed, which decides the installer it takes. */
-export type InstallKind = 'nsis' | 'dmg' | 'appimage' | 'deb';
+export type InstallKind = 'nsis' | 'dmg' | 'appimage' | 'deb' | 'archive';
 
 export interface AvailableUpdate {
   /** The release's tag without its `v`, as GitHub shows it: `1.12`. */
@@ -73,6 +73,8 @@ function assetPatterns(kind: InstallKind, arch: string): RegExp[] {
       return arch === 'arm64' ? [/-mac-arm64\.dmg$/i, /-mac-x64\.dmg$/i] : [/-mac-x64\.dmg$/i];
     case 'appimage':
       return arch === 'x64' ? [/-Linux\.AppImage$/i, /-linux-x86_64\.AppImage$/i] : [];
+    case 'archive':
+      return arch === 'x64' ? [/-Linux(?:-x86_64)?\.tar\.gz$/i] : [];
     case 'deb':
       return arch === 'x64' ? [/-Linux\.deb$/i, /-linux-amd64\.deb$/i] : [];
   }

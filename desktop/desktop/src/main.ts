@@ -17,7 +17,7 @@ import { attachTrayWindow, closeToTray, flushDesktopSettings, onSessionEnd, reso
 import { setUpThumbar, type ThumbarController } from './thumbar';
 import { ensureAppFolders } from './appPaths';
 import { askForPage } from './linkPages';
-import { LinkError, readPlaylistLink } from './playlistLink';
+import { LinkError, readPlaylistLink, searchSaavn } from './playlistLink';
 import { detectDesktopLogHeading } from './deviceInfo';
 import { deleteDownload, downloadExists, findAnimatedArt, handleLocalAudioRequest, handleLocalThumbRequest, listDownloads, readDownloadCover, readLyrics, revealDownload, saveAnimatedArt, saveDownload, saveLyrics } from './downloads';
 import { configFlush, configGet, configSet } from './configStore';
@@ -399,6 +399,10 @@ app.whenReady().then(async () => {
   serveUpdates(() => mainWindow, fromPage);
 
   // Playlists from a shared link (playlistLink.ts). Redirects are handed back unfollowed, and no cookies go along.
+  ipcMain.handle('appy-links:search', async (event, text: unknown) => {
+    if (!fromPage(event) || typeof text !== 'string' || text.trim().length < 2) return [];
+    return searchSaavn(text.trim().slice(0,200), askForPage).catch(() => []);
+  });
   ipcMain.handle('appy-links:read', async (event, text: unknown) => {
     if (!fromPage(event) || typeof text !== 'string') return null;
     try {
@@ -489,8 +493,7 @@ app.whenReady().then(async () => {
     if (fromPage(event) && typeof url === 'string') openExternally(url);
   });
 
-  // Native Bit-Perfect audio engine: WASAPI Exclusive, Windows only.
-  if (process.platform === 'win32') {
+  if (['win32','darwin','linux'].includes(process.platform)) {
     onExclusiveState((state) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('bitchord-exclusive:state', state);

@@ -172,17 +172,19 @@ async function get(url: string, ask: Ask, headers?: Record<string, string>): Pro
 type Read = Pick<LinkedList, 'name' | 'tracks'> & { cutShort?: boolean };
 
 /** Spotify's page for showing a list on other sites, and the visitor pass that comes with it. */
-export function spotifyEmbed(html: string): Read & { token: string | null } {
+export function spotifyEmbed(html: string): Read & { token: string | null; slots: number; total: number } {
   const data = script(html, '__NEXT_DATA__');
   if (!data) throw new LinkError('Spotify’s page has changed, so this link cannot be read');
   const state = at(data, 'props', 'pageProps', 'state');
   const entity = at(state, 'data', 'entity');
   if (!entity) throw new LinkError(PRIVATE);
-  const tracks = rows(at(entity, 'trackList')).flatMap((row) => {
+  const entries = rows(at(entity, 'trackList'));
+  const tracks = entries.flatMap((row) => {
+    if (['local','episode'].includes(text(row,'type') ?? '') || text(row,'uri')?.startsWith('spotify:local:')) return [];
     const title = text(row, 'title')?.trim();
     return title ? [{ title, artist: (text(row, 'subtitle') ?? '').replace(/\u00a0/g, ' ').trim(), durationMs: number(row, 'duration'), imageUrl: null }] : [];
   });
-  return { name: text(entity, 'name') ?? text(entity, 'title') ?? 'Spotify Playlist', tracks, token: text(at(state, 'settings', 'session'), 'accessToken') };
+  return { slots: entries.length, total: number(entity,'totalCount') || number(entity,'trackCount'), name: text(entity, 'name') ?? text(entity, 'title') ?? 'Spotify Playlist', tracks, token: text(at(state, 'settings', 'session'), 'accessToken') };
 }
 
 /** The songs on one page past the first hundred, and how many rows it had, for podcasts and local files are skipped. */
@@ -199,13 +201,13 @@ export function spotifyPage(content: Json): { tracks: LinkedTrack[]; seen: numbe
 }
 
 async function spotify(where: Place, ask: Ask): Promise<Read> {
-  const { token, ...list } = spotifyEmbed(await get(`https://open.spotify.com/embed/${where.album ? 'album' : 'playlist'}/${where.id}`, ask));
-  if (list.tracks.length < PAGE || where.album) return list;
+  const { token, slots, total, ...list } = spotifyEmbed(await get(`https://open.spotify.com/embed/${where.album ? 'album' : 'playlist'}/${where.id}`, ask));
+  if (where.album || (total ? slots >= total : slots < PAGE)) return list;
   // The page stops at 100 songs. The same page's own visitor pass opens the rest.
   if (!token) return { ...list, cutShort: true };
   const more: LinkedTrack[] = [];
   try {
-    for (let offset = PAGE; offset < MOST; ) {
+    for (let offset = slots; offset < MOST; ) {
       const question = new URLSearchParams({
         operationName: 'fetchPlaylist',
         variables: JSON.stringify({ uri: `spotify:playlist:${where.id}`, offset, limit: PAGE, enableWatchFeedEntrypoint: false }),
@@ -213,10 +215,15 @@ async function spotify(where: Place, ask: Ask): Promise<Read> {
       });
       const page = json(await get(`https://api-partner.spotify.com/pathfinder/v1/query?${question}`, ask, { Authorization: `Bearer ${token}`, 'App-platform': 'WebPlayer', Accept: 'application/json' }));
       const content = at(page, 'data', 'playlistV2', 'content');
+      const start = text(at(content, 'pagingInfo'), 'offset') ?? text(content, 'offset');
+      if (!Array.isArray(at(content, 'items')) || (start != null && Number(start) !== offset)) break;
       const { tracks, seen } = spotifyPage(content);
+      const expected = number(content, 'totalCount') || total;
+      if (expected && offset + seen > expected) break;
       more.push(...tracks);
       offset += seen;
-      if (!seen || offset >= number(content, 'totalCount')) return { ...list, tracks: [...list.tracks, ...more], cutShort: !content };
+      if (expected ? offset === expected : seen < PAGE) return { ...list, tracks: [...list.tracks, ...more], cutShort: false };
+      if (!seen) break;
     }
   } catch {
     return { ...list, tracks: [...list.tracks, ...more], cutShort: true };
@@ -285,6 +292,11 @@ export const saavnTracks = (value: Json): LinkedTrack[] =>
     const image = text(row, 'image')?.replace('http://', 'https://').replace(/-(50x50|150x150)\./, '-500x500.');
     return [{ title: plain(title), artist: plain(artists.join(', ') || (text(row, 'subtitle') ?? '').split(' - ')[0]!), durationMs: number(more, 'duration') * 1000, imageUrl: image ?? null }];
   });
+
+export async function searchSaavn(query: string, ask: Ask) {
+  const root = json(await get(SAAVN + '&__call=search.getResults&n=25&p=1&q=' + encodeURIComponent(query), ask));
+  return saavnTracks(at(root, 'results'));
+}
 
 async function saavn(where: Place, ask: Ask): Promise<Read> {
   const found: LinkedTrack[] = [];

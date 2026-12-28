@@ -41,15 +41,38 @@ const time = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: 
 function AmbientScreen() {
   const nowPlaying = usePlayer((s) => s.nowPlaying)!;
   const { data: lyrics } = useLyrics();
+  const playing = usePlayer((s) => s.status === 'playing');
+  const [visible, setVisible] = useState(() => !document.hidden);
+  useEffect(() => {
+    const sync = () => setVisible(!document.hidden);
+    document.addEventListener('visibilitychange', sync);
+    sync();
+    return () => document.removeEventListener('visibilitychange', sync);
+  }, []);
   const [now, setNow] = useState(time);
   const [line, setLine] = useState('');
   const root = useRef<HTMLButtonElement>(null);
   const minute = new Date().getMinutes();
 
   useEffect(() => {
-    const lines = !lyrics?.synced ? [] : lyrics.lines;
-    const look = () => {
+    if (!visible) return;
+    let timer: number;
+    const updateClock = () => {
       setNow(time());
+      timer = window.setTimeout(updateClock, 60_000 - Date.now() % 60_000);
+    };
+    updateClock();
+    return () => clearTimeout(timer);
+  }, [visible]);
+
+  useEffect(() => {
+    if (!visible) return;
+    if (!lyrics?.synced || !lyrics.lines.length) {
+      setLine('');
+      return;
+    }
+    const lines = lyrics.lines;
+    const look = () => {
       const at = (getPlayhead()?.sec ?? 0) * 1000;
       let text = '';
       for (const l of lines) {
@@ -59,9 +82,10 @@ function AmbientScreen() {
       setLine(text);
     };
     look();
+    if (!playing) return;
     const timer = setInterval(look, 500);
     return () => clearInterval(timer);
-  }, [lyrics]);
+  }, [lyrics, visible, playing]);
 
   useEffect(() => {
     root.current?.focus();
@@ -71,6 +95,11 @@ function AmbientScreen() {
       useLook.getState().setAmbient(false);
     };
     window.addEventListener('keydown', leave, true);
+    return () => window.removeEventListener('keydown', leave, true);
+  }, []);
+
+  useEffect(() => {
+    if (!visible || !playing) return;
     // The screen is what this is for: it stays on while Ambient Mode does.
     let lock: WakeLockSentinel | null = null;
     let gone = false;
@@ -80,10 +109,9 @@ function AmbientScreen() {
     );
     return () => {
       gone = true;
-      window.removeEventListener('keydown', leave, true);
       void lock?.release();
     };
-  }, []);
+  }, [visible, playing]);
 
   return (
     <button

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, useParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { CircleLockup, SquareLockup, VideoLockup } from '@/components/music/Lockups';
@@ -27,6 +27,8 @@ function useLoadMore(onVisible: (() => void) | null) {
 
 /** A library section (prompt §5.3): Recently Played, Artists, Albums, Songs, Made for You, All Playlists. */
 export default function LibraryPage() {
+  const [sort, setSort] = useState(() => localStorage.getItem('appy.songs.sort') ?? 'added');
+  const [reverse, setReverse] = useState(() => localStorage.getItem('appy.songs.reverse') === 'true');
   const section = useParams().section ?? '';
   const { missing } = useYouTubeReady();
   const auth = useYtAuth();
@@ -57,9 +59,34 @@ export default function LibraryPage() {
 
   const grid = library.data.pages.flatMap((page) => page.data.grid);
   const tracks = library.data.pages.flatMap((page) => page.data.tracks);
+  if (section === 'songs') {
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    if (sort !== 'added') tracks.sort((a,b) => {
+      if (sort === 'length') return (a.durationSec ?? 0) - (b.durationSec ?? 0);
+      if (sort === 'artist') return collator.compare(a.artists[0]?.name ?? '', b.artists[0]?.name ?? '');
+      if (sort === 'album') return collator.compare(a.album?.name ?? '', b.album?.name ?? '');
+      return collator.compare(a.title,b.title);
+    });
+    if (reverse) tracks.reverse();
+  }
   return (
     <>
       <PageHeader title={title} />
+      {section === 'songs' && tracks.length > 0 && (
+        <div className="mx-(--body-gutter) flex items-center gap-3 py-2">
+          <label>Sort by <select className="rounded-md bg-quaternary p-2" value={sort} onChange={e => {
+            setSort(e.target.value);
+            localStorage.setItem('appy.songs.sort', e.target.value);
+          }}>
+            <option value="added">Library order</option><option value="title">Title</option>
+            <option value="artist">Artist</option><option value="album">Album</option><option value="length">Length</option>
+          </select></label>
+          <button className="rounded-md bg-quaternary p-2" aria-pressed={reverse} onClick={() => {
+            setReverse(!reverse);
+            localStorage.setItem('appy.songs.reverse', String(!reverse));
+          }}>Reverse order</button>
+        </div>
+      )}
       {!grid.length && !tracks.length && <EmptyState title="Nothing here yet" />}
       {grid.length > 0 && (
         <ul className={seeAllGrid} data-wide={grid.every((i) => i.wide) || undefined}>

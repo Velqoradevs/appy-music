@@ -84,6 +84,91 @@ class PlaylistLinkTest {
         assertEquals(2, seen); assertEquals(listOf("Good Times" to 495400L), tracks.map { it.title to it.durationMs })
     }
 
+    private fun preview(count: Int, total: Int? = null, token: String = "visitor", name: (Int) -> String = { "T$it" }): String {
+        val rows = (0 until count).joinToString { """{"title":"${name(it)}","subtitle":"Band"}""" }
+        return """<script id="__NEXT_DATA__">{"props":{"pageProps":{"state":{"data":{"entity":{"name":"List","totalCount":$total,"trackList":[$rows]}},"settings":{"session":{"accessToken":"$token"}}}}}}</script>"""
+    }
+
+    private fun page(start: Int, total: Int, count: Int = minOf(100, total - start), title: (Int) -> String? = { "T$it" }): kotlinx.serialization.json.JsonElement {
+        val items = (start until start + count).joinToString { index ->
+            val text = title(index)
+            if (text == null) """{"itemV2":{"data":{"__typename":"Episode","name":"Talk","artists":{"items":[{"profile":{"name":"Host"}}]}}}}"""
+            else """{"itemV2":{"data":{"name":"$text","artists":{"items":[{"profile":{"name":"Band"}}]}}}}"""
+        }
+        return Json.parseToJsonElement("""{"offset":$start,"totalCount":$total,"items":[$items]}""")
+    }
+
+    @Test fun spotifyBoundariesAndOrder() {
+        for (size in listOf(10, 100, 101, 350)) {
+            val offsets = mutableListOf<Int>()
+            val result = PlaylistLink.spotifyPages(preview(minOf(size, 100)), false) { offset, token ->
+                assertEquals("visitor", token)
+                offsets += offset
+                page(offset, size)
+            }
+            assertEquals(when (size) { 10 -> emptyList(); 350 -> listOf(100, 200, 300); else -> listOf(100) }, offsets)
+            assertEquals((0 until size).map { "T$it" }, result.tracks.map { it.title })
+            assertTrue(!result.cutShort)
+        }
+    }
+
+    @Test fun spotifyCountsRawRowsEvenIfAWholePageIsFiltered() {
+        val offsets = mutableListOf<Int>()
+        val result = PlaylistLink.spotifyPages(preview(100) { if (it == 8) "" else "T$it" }, false) { offset, _ ->
+            offsets += offset
+            page(offset, 301) { if (it in 100..199 || it == 210) null else "T$it" }
+        }
+        assertEquals(listOf(100, 200, 300), offsets)
+        assertEquals((0..300).filterNot { it == 8 || it in 100..199 || it == 210 }.map { "T$it" }, result.tracks.map { it.title })
+        assertTrue(!result.cutShort)
+    }
+
+    @Test fun spotifyKeepsCompletedPagesOnFailure() {
+        for (failAt in listOf(100, 200, 300)) {
+            val result = PlaylistLink.spotifyPages(preview(100), false) { offset, _ ->
+                if (offset == failAt) throw IOException("fixture")
+                page(offset, 350)
+            }
+            assertTrue(result.cutShort)
+            assertEquals((0 until failAt).map { "T$it" }, result.tracks.map { it.title })
+        }
+    }
+
+    @Test fun spotifyPreservesIntentionalDuplicatesButRejectsReplayedOffsets() {
+        val result = PlaylistLink.spotifyPages(preview(100), false) { offset, _ ->
+            if (offset == 100) page(100, 350) { if (it == 100) "T99" else "T$it" } else page(100, 350)
+        }
+        assertEquals(200, result.tracks.size)
+        assertEquals(listOf("T99", "T99", "T101"), result.tracks.drop(99).take(3).map { it.title })
+        assertTrue(result.cutShort)
+    }
+
+    @Test fun spotifyShortPreviewAndShortContinuation() {
+        val offsets = mutableListOf<Int>()
+        val result = PlaylistLink.spotifyPages(preview(10, 101), false) { offset, _ ->
+            offsets += offset
+            page(offset, 101, minOf(50, 101 - offset))
+        }
+        assertEquals(listOf(10, 60), offsets)
+        assertEquals(101, result.tracks.size)
+        assertTrue(!result.cutShort)
+    }
+
+    @Test fun spotifyMissingTokenMalformedPagesAndNoProgress() {
+        val noCall: (Int, String) -> kotlinx.serialization.json.JsonElement = { _, _ -> error("Unexpected request") }
+        assertTrue(PlaylistLink.spotifyPages(preview(100, token = ""), false, noCall).cutShort)
+        assertTrue(!PlaylistLink.spotifyPages(preview(100, 100), false, noCall).cutShort)
+        assertTrue(!PlaylistLink.spotifyPages(preview(100), true, noCall).cutShort)
+        for (broken in listOf(page(100, 350, 0), Json.parseToJsonElement("{}"))) {
+            val result = PlaylistLink.spotifyPages(preview(100), false) { _, _ -> broken }
+            assertEquals(100, result.tracks.size)
+            assertTrue(result.cutShort)
+        }
+        assertFailsWith<kotlinx.coroutines.CancellationException> {
+            PlaylistLink.spotifyPages(preview(100), false) { _, _ -> throw kotlinx.coroutines.CancellationException() }
+        }
+    }
+
     @Test fun readsAppleMusicsPage() {
         val html = """<meta property="og:title" content="Tom &amp; Co by Me on Apple Music"><script type="application/json" id="serialized-server-data">{"data":[{"data":{"sections":[{"items":[{"title":"One","artistName":"A","duration":241562},{"title":"Header"}]}]}}]}</script>"""
         val list = PlaylistLink.apple(html)
