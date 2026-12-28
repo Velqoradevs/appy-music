@@ -148,8 +148,8 @@ enum YouTubeMusic {
         return []
     }
 
-    static func search(_ query: String) async throws -> [Song] {
-        let answer = try await ask("search", ["query": query, "params": "EgWKAQIIAWoKEAkQBRAKEAMQBA=="])
+    static func search(_ query: String, videos: Bool = false) async throws -> [Song] {
+        let answer = try await ask("search", ["query": query, "params": videos ? "EgWKAQIQAWoKEAkQBRAKEAMQBA==" : "EgWKAQIIAWoKEAkQBRAKEAMQBA=="])
         return find("musicResponsiveListItemRenderer", in: answer).compactMap { item in
             guard let id = (item["playlistItemData"] as? JSON)?["videoId"] as? String else { return nil }
             let columns = (item["flexColumns"] as? [JSON] ?? []).map { runs(($0["musicResponsiveListItemFlexColumnRenderer"] as? JSON)?["text"]) }
@@ -199,10 +199,34 @@ enum YouTubeMusic {
         return shelves
     }
 
+    static func searchLists(_ words: String) async throws -> [Shelf.Tile] {
+        let page = try await ask("search", ["query": words])
+        var seen = Set<String>()
+        return find("musicResponsiveListItemRenderer", in: page).compactMap { item in
+            guard let endpoint = item["navigationEndpoint"] as? JSON,
+                  let browse = endpoint["browseEndpoint"] as? JSON,
+                  let id = browse["browseId"] as? String, id.hasPrefix("VL"), seen.insert(id).inserted,
+                  let column = (item["flexColumns"] as? [JSON])?.first?["musicResponsiveListItemFlexColumnRenderer"] as? JSON else { return nil }
+            return Shelf.Tile(id:id, title:runs(column["text"]).joined(), subtitle:"Playlist", art:nil, song:nil, browse:id)
+        }
+    }
+
+    static func savePrivate(_ name: String, ids: [String]) async throws {
+        let reply = try await ask("playlist/create", ["title":name, "privacyStatus":"PRIVATE", "videoIds":ids], mine:true)
+        guard reply["playlistId"] != nil else { throw Failure("YouTube Music did not create the playlist.") }
+    }
+
+    static func deletePrivate(_ id: String) async throws {
+        guard id.hasPrefix("VLPL") else { throw Failure("This is a system playlist.") }
+        let reply = try await ask("playlist/delete", ["playlistId":String(id.dropFirst(2))], mine:true)
+        if reply["error"] != nil { throw Failure("Only the owner can delete this playlist.") }
+    }
+
     static func playlists() async throws -> [Shelf.Tile] {
         let own = find("musicTwoRowItemRenderer", in: try await ask("browse", ["browseId": "FEmusic_liked_playlists"], mine: true)).compactMap(tile)
         var lists: [Shelf.Tile] = [Shelf.Tile(id: "VLLM", title: "Liked Music", subtitle: "Songs you liked on YouTube Music", art: nil, song: nil, browse: "VLLM")]
         for list in own where list.id.hasPrefix("VL") && list.id != "VLLM" { lists.append(list) }
+        lists.insert(Shelf.Tile(id:"FEmusic_history", title:"YouTube Music history", subtitle:"Account activity", art:nil, song:nil, browse:"FEmusic_history"), at:0)
         return lists
     }
 
@@ -258,9 +282,26 @@ enum YouTubeMusic {
     }
 
     /// What YouTube Music would play after `song`.
-    static func radio(_ song: Song) async throws -> [Song] {
+    static func trendingKeys() async throws -> Set<String> {
+        let page = try await ask("browse", ["browseId":"FEmusic_explore"])
+        var keys = Set<String>()
+        for shelf in find("musicCarouselShelfRenderer", in:page) {
+            guard let header = find("title",in:shelf["header"] ?? [:]).first else { continue }
+            let title = runs(header).joined().lowercased()
+            guard title.contains("trending") || title.contains("top songs") else { continue }
+            for row in find("musicResponsiveListItemRenderer",in:shelf) {
+                let columns = (row["flexColumns"] as? [JSON] ?? []).map { runs(($0["musicResponsiveListItemFlexColumnRenderer"] as? JSON)?["text"]).joined() }
+                if columns.count > 1 { keys.insert(recordingKey(columns[0],columns[1].components(separatedBy:" • ")[0])) }
+            }
+        }
+        return keys
+    }
+
+    static func radio(_ song: Song, musicOnly: Bool = true) async throws -> [Song] {
         let answer = try await ask("next", ["videoId": song.rest, "playlistId": "RDAMVM" + song.rest])
         return find("playlistPanelVideoRenderer", in: answer).compactMap { item in
+            if musicOnly, let type = find("watchEndpointMusicSupportedConfigs", in:item).first?["musicVideoType"] as? String,
+               type != "MUSIC_VIDEO_TYPE_ATV" { return nil }
             guard let id = item["videoId"] as? String, id != song.rest else { return nil }
             return self.song(id, runs(item["title"]).joined(), runs(item["longBylineText"]), runs(item["lengthText"]).first, item["thumbnail"] ?? [:])
         }
@@ -414,7 +455,9 @@ enum YouTubeMusic {
 
     nonisolated private static func save(_ song: Song, light: Bool, servers: [Server]) async throws -> URL {
         let part = Folders.streamed.appending(path: song.fileName + ".part")
-        if song.isYouTube {
+        if song.id.hasPrefix("remote:") {
+            try await RemoteSource.download(song, to: part)
+        } else if song.isYouTube {
             for attempt in 0..<3 {
                 do { try await ranged(YouTubeMusic.address(song, light: light), to: part); break } catch {
                     // YouTube sometimes refuses an address it has just handed out. A fresh one usually works.

@@ -245,6 +245,18 @@ enum PlaylistLink {
         return LinkedList(service: Service.deezer.rawValue, name: text(about, "title") ?? "Deezer Playlist", tracks: tracks)
     }
 
+    static func catalogue(_ query: String) async throws -> [LinkedTrack] {
+        let url = try Web.url("https://www.jiosaavn.com/api.php", ["_format":"json", "_marker":"0", "api_version":"4", "ctx":"web6dot0", "__call":"search.getResults", "n":"25", "p":"1", "q":query])
+        let root = try await json(url.absoluteString)
+        var tracks: [LinkedTrack] = []
+        for row in dig(root,"results") as? [JSON] ?? [] where (text(row,"type") ?? "song") == "song" {
+                let more = row["more_info"], artists = (dig(more, "artistMap", "primary_artists") as? [JSON] ?? []).compactMap { text($0, "name") }
+                let artist = artists.isEmpty ? (text(row, "subtitle") ?? "").components(separatedBy: " - ")[0] : artists.joined(separator: ", ")
+                if let title = text(row, "title") { tracks.append(LinkedTrack(title: plain(title), artist: plain(artist), seconds: self.number(more, "duration"))) }
+        }
+        return once(tracks)
+    }
+
     /// Names only: JioSaavn's own sound is locked, and is left alone.
     private static func jiosaavn(_ place: Place) async throws -> LinkedList {
         var tracks: [LinkedTrack] = [], name = "JioSaavn Playlist"

@@ -70,7 +70,10 @@ struct Settings: Codable, Equatable {
     var updates = true
     var cacheMB = 800
     /// Asks the output for each song's own sample rate, so a DAC is given the sound as it was recorded.
+    var musicOnly: Bool?
     var matchRate = true
+    var outputProfiles: [OutputProfile]?
+    var scrobble: Bool?
 
     static let accents: [(String, Color)] = [
         ("Rose", Color(red: 1, green: 0.22, blue: 0.4)), ("Orange", .orange), ("Gold", Color(red: 0.9, green: 0.68, blue: 0.2)),

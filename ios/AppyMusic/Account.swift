@@ -177,6 +177,12 @@ struct SignIn: View {
 
 /// The listener's YouTube Music playlists, likes first.
 struct YouTubePlaylists: View {
+    @State private var pending: YouTubeMusic.Shelf.Tile?
+    @State private var notice: String?
+    private func reload() async {
+        do { lists = try await YouTubeMusic.playlists(); problem = nil }
+        catch { problem = error.localizedDescription }
+    }
     @State private var lists: [YouTubeMusic.Shelf.Tile] = []
     @State private var problem: String?
     var body: some View {
@@ -184,10 +190,26 @@ struct YouTubePlaylists: View {
             NavigationLink { YouTubePage(tile: list) } label: {
                 HStack(spacing: 12) { Cover(song: list.face, corner: 6).frame(width: 48); VStack(alignment: .leading) { Text(list.title).lineLimit(1); Text(list.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) } }
             }
+            .swipeActions {
+                if list.id.hasPrefix("VLPL") {
+                    Button("Delete", role:.destructive) { pending = list }
+                }
+            }
         }
+        .refreshable { await reload() }
+        .alert("Delete from YouTube Music on all devices?", isPresented:Binding(get:{ pending != nil },set:{ if !$0 { pending = nil } }), presenting:pending) { item in
+            Button("Cancel", role:.cancel) {}
+            Button("Delete", role:.destructive) {
+                Task {
+                    do { try await YouTubeMusic.deletePrivate(item.id); await reload() }
+                    catch { notice = error.localizedDescription }
+                }
+            }
+        } message: { item in Text(item.title) }
+        .alert("Playlist", isPresented:Binding(get:{notice != nil},set:{if !$0 { notice = nil }})) { Button("OK") {} } message: { Text(notice ?? "") }
         .listStyle(.plain).navigationTitle("YouTube Music")
         .overlay { if let problem { ContentUnavailableView("Nothing came back", systemImage: "wifi.exclamationmark", description: Text(problem)) } else if lists.isEmpty { ProgressView() } }
-        .task { do { lists = try await YouTubeMusic.playlists() } catch { problem = error.localizedDescription } }
+        .task { await reload() }
     }
 }
 

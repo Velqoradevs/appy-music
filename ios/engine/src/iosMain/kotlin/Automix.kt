@@ -80,6 +80,8 @@ class Mix internal constructor(plan: TransitionPlan, private val from: TrackAnal
             abs(inRate / outRate / incomingRateBetween(from.bpm, to.bpm) - 1) < 0.002
 
     fun levels(progress: Double): MixLevels = render.levels(progress.toFloat())
+    fun scaledLevels(progress: Double, incoming: Double, outgoing: Double): MixLevels =
+        render.levels(progress.toFloat(), incoming.toFloat(), outgoing.toFloat())
     fun filters(progress: Double): MixFilters = render.filters(progress.toFloat())
 
     /** Seconds the incoming song is ahead (positive) or behind, given where both are and where the blend began. */

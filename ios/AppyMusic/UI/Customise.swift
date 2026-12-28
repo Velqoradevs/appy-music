@@ -30,6 +30,9 @@ struct Customise: View {
                     row("App Icon", "app.gift", .red) { iconPage }
                 }
                 Section {
+                    Toggle("Music only", isOn: Binding(get: { store.settings.musicOnly ?? true }, set: { store.settings.musicOnly = $0 }))
+                    row("WebDAV and Add-ons", "network", .blue) { RemoteMusicPage() }
+                    row("Last.fm", "music.note", .red) { ScrobblePage() }
                     row("Lossless Sources", "server.rack", .teal) { sourcesPage }
                     row("Streaming and Storage", "internaldrive", .gray) { storagePage }
                     row("Updates", "arrow.down.circle", .cyan) { updatesPage }
@@ -95,6 +98,7 @@ struct Customise: View {
                     Toggle("Match Sample Rate", isOn: $store.settings.matchRate)
                     LabeledContent("Playing Through", value: player.output)
                 } header: { Text("DAC and Output") } footer: { Text("With a USB DAC connected, the iPhone is asked to run it at each song's own rate, so lossless music is not converted on the way.") }
+            OutputProfileSection()
         }.navigationTitle("DAC and Output").navigationBarTitleDisplayMode(.inline)
     }
 

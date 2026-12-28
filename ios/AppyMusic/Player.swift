@@ -224,7 +224,9 @@ import SwiftUI
 
     /// Runs a USB DAC at the song's own rate. Anything else is mixed by the phone anyway, and is left alone.
     private func matchOutput(_ url: URL) {
-        guard offline == nil, store.settings.matchRate else { return }
+        guard offline == nil else { return }
+        let uid = OutputProfile.connected?.uid
+        guard store.settings.outputProfiles?.first(where: { $0.uid == uid })?.matchRate ?? store.settings.matchRate else { return }
         let session = AVAudioSession.sharedInstance()
         guard session.currentRoute.outputs.contains(where: { $0.portType == .usbAudio }), let rate = (try? AVAudioFile(forReading: url))?.fileFormat.sampleRate, abs(session.sampleRate - rate) > 1 else { return }
         if built { engine.pause() }
@@ -282,9 +284,27 @@ import SwiftUI
         Task {
             defer { extending = false }
             let have = Set(queue.map(\.song.id))
-            var fresh: [Song] = []
-            if last.isYouTube { fresh = ((try? await YouTubeMusic.radio(last)) ?? []).filter { !have.contains($0.id) } }
-            else if last.isLocal { fresh = library.songs.filter { !have.contains($0.id) }.shuffled() }
+            let seed = queue.first?.song ?? last
+            var keys = Set(queue.map { recordingKey($0.song.title,$0.song.artist) })
+            var picks: [Song] = []
+            if last.isYouTube {
+                let only = store.settings.musicOnly ?? true
+                async let mix = try? YouTubeMusic.radio(last, musicOnly:only)
+                async let hits = try? YouTubeMusic.trendingKeys()
+                picks = await mix ?? []
+                if picks.isEmpty, !seed.artist.isEmpty {
+                    picks = ((try? await YouTubeMusic.search(seed.artist)) ?? []).filter { $0.artist.lowercased() == seed.artist.lowercased() }
+                }
+                let hot = await hits ?? Set<String>()
+                if let at = picks.indices.first(where: { $0 > 2 && hot.contains(recordingKey(picks[$0].title,picks[$0].artist)) }) {
+                    let hit = picks.remove(at:at)
+                    picks.insert(hit,at:2)
+                }
+            } else if last.isLocal {
+                picks = library.songs.filter { (!$0.artist.isEmpty && $0.artist == last.artist) || (!$0.album.isEmpty && $0.album == last.album) }
+            }
+            guard store.settings.autoplay, repeating == .off else { return }
+            let fresh = picks.filter { !have.contains($0.id) && keys.insert(recordingKey($0.title,$0.artist)).inserted }
             guard !fresh.isEmpty, queue.last?.song == last else { return }
             let items = fresh.prefix(10).map { Item(song: $0) }
             queue += items
@@ -319,7 +339,7 @@ import SwiftUI
         guard playing, offline == nil else { return }
         let wait: Double
         switch stage {
-        case .blending: wait = 0.03
+        case .blending: wait = 1.0 / 60.0
         case .armed(let a): wait = a.mix != nil ? 0.03 : duration - active.seconds < 0.6 ? 0.008 : 0.2
         case .idle: wait = 0.25
         }
@@ -331,7 +351,7 @@ import SwiftUI
     func tick() {
         guard playing, active.item != nil else { return }
         driveSleep()
-        level(at: 0.12)
+        if case .blending = stage { level(at: 0.069) } else { level(at: 0.12) }
         keepSupplied()
         easeBack()
         switch stage {
@@ -343,6 +363,11 @@ import SwiftUI
         let at = active.seconds
         if abs(at - position) > 0.02 { position = at }
         countPlay()
+        if offline == nil, store.settings.scrobble == true, let item = active.item,
+           listening.record(item.id, position: position, duration: duration) {
+            let track = item.song, started = listening.started
+            Task { try? await LastFM.submit(track, started: started) }
+        }
     }
 
     private func considerNext() {
@@ -452,7 +477,7 @@ import SwiftUI
         let a = b.armed, mix = a.mix!
         let out = b.handed ? spare : active, into = b.handed ? active : spare
         let progress = out.ended || out.file == nil ? 1 : min(1, max(0, (out.seconds - a.start) / (a.end - a.start)))
-        let levels = mix.levels(progress: progress), filters = mix.filters(progress: progress)
+        let levels = mix.scaledLevels(progress: progress, incoming: into.gain, outgoing: out.gain), filters = mix.filters(progress: progress)
         into.fader = Double(levels.incoming)
         out.fader = Double(levels.outgoing)
         into.aim(low: Double(filters.incoming.lowPass), high: Double(filters.incoming.highPass))
@@ -541,7 +566,7 @@ import SwiftUI
 
     private func finished() {
         if sleepAt == .infinity { sleepAt = nil; seek(0); return setPlaying(false) }
-        if repeating == .one { counted = nil; active.seek(0); return }
+        if repeating == .one { counted = nil; listening = ListeningTime(); active.seek(0); return }
         if case .armed(let a) = stage {
             // Nothing to blend, or the blend never got its turn: the next song is loaded, so just start it.
             stage = .idle
@@ -611,6 +636,7 @@ import SwiftUI
 
     // MARK: Listening history and the last place
 
+    @ObservationIgnored private var listening = ListeningTime()
     private func countPlay() {
         guard let item = active.item, counted != item.id, position > min(30, duration / 2) else { return }
         counted = item.id

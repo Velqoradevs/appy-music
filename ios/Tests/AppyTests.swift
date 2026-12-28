@@ -8,6 +8,19 @@ private typealias Song = AppyMusic.Song
 
 /// Runs the real analyser, models and mixer on the simulator, rendering to a file instead of a speaker.
 @MainActor final class AppyTests: XCTestCase {
+    func testDiscoveryAndListening() throws {
+        XCTAssertEqual(recordingKey("Glow", "Nova"), recordingKey("Nova - Glow (Official Audio)", "Nova - Topic"))
+        XCTAssertNotEqual(recordingKey("Glow (Live)", "Nova"), recordingKey("Glow", "Nova"))
+        XCTAssertThrowsError(try RemoteSource.secure("http://example.org/music/"))
+        var time = ListeningTime()
+        let key = UUID()
+        XCTAssertFalse(time.record(key,position:0,duration:60))
+        XCTAssertFalse(time.record(key,position:25,duration:60))
+        for pos in 26...54 { XCTAssertFalse(time.record(key,position:Double(pos),duration:60)) }
+        XCTAssertTrue(time.record(key,position:55,duration:60))
+        XCTAssertFalse(time.record(key,position:56,duration:60))
+    }
+
     private var seed: URL { URL(filePath: ProcessInfo.processInfo.environment["APPY_SEED"] ?? "/tmp/appy-songs") }
 
     private func songs() throws -> [Song] {

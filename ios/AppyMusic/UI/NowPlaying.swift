@@ -207,6 +207,10 @@ struct MixCover: View {
 }
 
 struct Backdrop: View {
+    @Environment(Player.self) private var player
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     let song: Song?
     /// Under an edge-to-edge cover: the same picture, blurred, just behind it and mirrored from its foot down.
     var full = false
@@ -236,7 +240,7 @@ struct Backdrop: View {
                         .overlay { Color.black.opacity(reading ? 0.48 : 0).animation(.smooth, value: reading) }
                     } else if let image {
                         // Blurred once, when it was made, so drawing it costs next to nothing however it moves.
-                        TimelineView(.animation(minimumInterval: 1 / 20, paused: !store.settings.movingBackdrop || Heat.high)) { time in
+                        TimelineView(.animation(minimumInterval: 1 / 20, paused: !store.settings.movingBackdrop || !player.playing || scenePhase != .active || reduceMotion || lowPower || Heat.high)) { time in
                             let t = store.settings.movingBackdrop ? time.date.timeIntervalSinceReferenceDate : 0
                             GeometryReader { g in
                                 let side = max(g.size.width, g.size.height)
@@ -248,6 +252,10 @@ struct Backdrop: View {
                             // The turning copies are far bigger than the screen: uncut, they show as tilted sheets once the page moves.
                             .clipped()
                         }
+                        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+                            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+                        }
+                        .onAppear { lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled }
                     } else { LinearGradient(colors: Cover.colours(song), startPoint: .topLeading, endPoint: .bottomTrailing) }
                 }.overlay(.black.opacity(full ? 0.06 : 0.42))
             }

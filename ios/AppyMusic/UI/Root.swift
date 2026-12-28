@@ -176,34 +176,72 @@ struct SearchPage: View {
     @Environment(Store.self) private var store
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
+    @State private var category = 0
+    @State private var lists: [YouTubeMusic.Shelf.Tile] = []
+    @State private var catalogue: [LinkedTrack] = []
+    @State private var notice = ""
     @State private var place = Place.youtube
     @State private var found: [Song] = []
     @State private var busy = false
     @State private var problem: String?
-    enum Place: String, CaseIterable { case mine = "My Music", youtube = "YouTube Music", lossless = "Lossless" }
+    enum Place: String, CaseIterable { case mine = "My Music", youtube = "All", lossless = "Lossless" }
 
     var body: some View {
         NavigationStack {
             List {
                 if store.settings.online { Picker("Where", selection: $place) { ForEach(places, id: \.self) { Text($0.rawValue) } }
                     .pickerStyle(.segmented).listRowSeparator(.hidden).listRowBackground(Color.clear) }
+                if place == .youtube && store.settings.online {
+                    Picker("Category", selection: $category) {
+                        Text("Songs").tag(0)
+                        Text("Playlists").tag(1)
+                        if store.settings.musicOnly == false { Text("Videos").tag(2) }
+                    }.pickerStyle(.segmented)
+                }
+                if !notice.isEmpty { Text(notice) }
+                if place == .youtube && store.settings.online && !query.isEmpty && lists.isEmpty && found.isEmpty && catalogue.isEmpty {
+                    if busy { ProgressView() } else { Text(problem ?? "No results in this category") }
+                }
+                ForEach(lists) { list in
+                    Button(list.title) {
+                        Task {
+                            do {
+                                let tracks = try await YouTubeMusic.songs(list.id, mine:false)
+                                if !tracks.isEmpty { player.play(tracks) } else { notice = "No songs available" }
+                            } catch { notice = error.localizedDescription }
+                        }
+                    }
+                }
                 ForEach(Array(found.enumerated()), id: \.element.id) { i, song in
                     SongRow(song: song) {
                         // A YouTube song starts its own radio; elsewhere the rest of the list follows.
                         if song.isYouTube { player.radio(song) } else { player.play(found, from: i) }
                     }
                 }
+                ForEach(catalogue, id: \.self) { track in
+                    Button(track.title + " · " + track.artist) {
+                        Task {
+                            notice = "Finding recording…"
+                            if let match = try? await Importer.look(track, waits:[]), let song = match.song {
+                                notice = ""
+                                player.radio(song)
+                            } else { notice = "No matching recording available" }
+                        }
+                    }
+                }
             }
             .listStyle(.plain)
             .overlay {
-                if busy && found.isEmpty { ProgressView() }
+                if !lists.isEmpty || !catalogue.isEmpty || (place == .youtube && store.settings.online && !query.isEmpty) { EmptyView() }
+                else if busy && found.isEmpty { ProgressView() }
                 else if let problem { ContentUnavailableView("Nothing came back", systemImage: "wifi.exclamationmark", description: Text(problem)) }
                 else if found.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) }
                 else if found.isEmpty { ContentUnavailableView("Find a song", systemImage: "magnifyingglass", description: Text("On this iPhone, or on YouTube Music")) }
             }
+            .onChange(of: store.settings.musicOnly) { _, value in if value != false && category == 2 { category = 0 } }
             .navigationTitle("Search")
             .searchable(text: $query, prompt: "Songs and Artists")
-            .task(id: "\(query)|\(place)|\(store.settings.online)") { await look() }
+            .task(id: "\(query)|\(place)|\(category)|\(store.settings.online)|\(store.settings.musicOnly ?? true)") { await look() }
             .onChange(of: places) { _, now in if !now.contains(place) { place = .youtube } }
         }
     }
@@ -213,6 +251,8 @@ struct SearchPage: View {
 
     private func look() async {
         problem = nil
+        notice = ""
+        lists = []; catalogue = []; found = []
         let place = store.settings.online ? place : .mine
         let words = query.trimmingCharacters(in: .whitespaces)
         guard !words.isEmpty else { found = place == .mine ? library.songs : []; busy = false; return }
@@ -221,10 +261,27 @@ struct SearchPage: View {
         do {
             try await Task.sleep(for: .milliseconds(450))
             let songs: [Song]
-            if place == .youtube { songs = try await YouTubeMusic.search(words) } else { songs = try await lossless(words) }
+            if place != .youtube { songs = try await lossless(words) }
+            else if category == 1 {
+                let pages = try await YouTubeMusic.searchLists(words)
+                try Task.checkCancellation()
+                lists = pages
+                songs = []
+            } else if category == 2 && store.settings.musicOnly == false {
+                songs = try await YouTubeMusic.search(words, videos:true)
+            } else {
+                async let extra = try? PlaylistLink.catalogue(words)
+                let primary = try? await YouTubeMusic.search(words)
+                let more = await extra ?? []
+                try Task.checkCancellation()
+                if primary == nil && more.isEmpty { throw Failure("Search unavailable") }
+                songs = primary ?? []
+                var keys = Set(songs.map { recordingKey($0.title,$0.artist) })
+                catalogue = more.filter { keys.insert(recordingKey($0.title,$0.artist)).inserted }
+            }
             try Task.checkCancellation()
             var seen = Set<String>()
-            found = songs.filter { seen.insert($0.id).inserted }
+            found = songs.filter { seen.insert(recordingKey($0.title,$0.artist)).inserted }
         } catch {
             guard !Task.isCancelled else { return }
             found = []
@@ -316,6 +373,9 @@ struct SongList: View {
 }
 
 struct PlaylistPage: View {
+    @Environment(Account.self) private var account
+    @State private var savingCopy = false
+    @State private var message = ""
     let id: Playlist.ID
     @Environment(Store.self) private var store
     @Environment(Player.self) private var player
@@ -326,6 +386,21 @@ struct PlaylistPage: View {
             let list = store.data.playlists[at]
             List {
                 PlayButtons(songs: list.songs)
+                if account.signedIn && store.settings.online {
+                    let ids = list.songs.filter { $0.isYouTube }.map { $0.rest }
+                    Button("Save private copy to YouTube Music") {
+                        savingCopy = true
+                        Task {
+                            defer { savingCopy = false }
+                            do {
+                                try await YouTubeMusic.savePrivate(list.name, ids:ids)
+                                message = "Saved. Refresh your account playlists on your other devices."
+                            } catch { message = error.localizedDescription }
+                        }
+                    }.disabled(ids.isEmpty || savingCopy)
+                    Text(String(ids.count) + " YouTube songs eligible. Local files and later edits stay on this phone.").font(.caption)
+                    if !message.isEmpty { Text(message) }
+                }
                 ForEach(Array(list.songs.enumerated()), id: \.element.id) { i, song in SongRow(song: song) { player.play(list.songs, from: i) } }
                     .onDelete { store.data.playlists[at].songs.remove(atOffsets: $0) }
                     .onMove { store.data.playlists[at].songs.move(fromOffsets: $0, toOffset: $1) }
