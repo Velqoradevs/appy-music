@@ -114,3 +114,43 @@ export function sungPieces(line: LyricLine): SungPiece[] | null {
 /** How much of a word has been sung at [ms], 0 to 1. */
 export const sungShare = (piece: SungPiece, ms: number): number =>
   Math.min(1, Math.max(0, (ms - piece.startMs) / Math.max(80, piece.endMs - piece.startMs)));
+
+export type Rgb = [number, number, number];
+
+/**
+ * The colours of a cover's four quarters (top left, top right, bottom left, bottom right) as lights on black, from
+ * [side] by [side] RGBA pixels: the liveliest quarter of each one's pixels, as bright as they go. Greys stay grey.
+ */
+export function quarterTints(pixels: Uint8ClampedArray, side: number): Rgb[] {
+  const half = side / 2;
+  return [0, 1, 2, 3].map((quarter) => {
+    const found: { rgb: Rgb; score: number }[] = [];
+    for (let i = 0; i < half * half; i++) {
+      const x = (i % half) + (quarter % 2) * half;
+      const y = Math.floor(i / half) + (quarter >> 1) * half;
+      const at = (y * side + x) * 4;
+      const rgb: Rgb = [pixels[at]!, pixels[at + 1]!, pixels[at + 2]!];
+      const top = Math.max(...rgb);
+      found.push({ rgb, score: top ? ((top - Math.min(...rgb)) / top) * (0.35 + top / 255) : 0 });
+    }
+    const best = found.sort((a, b) => b.score - a.score).slice(0, Math.ceil(found.length / 5));
+    const mean = [0, 1, 2].map((c) => best.reduce((sum, p) => sum + p.rgb[c]!, 0) / best.length);
+    const top = Math.max(...mean);
+    if (top < 1) return [235, 235, 240];
+    const low = Math.min(...mean);
+    // A little richer than the mean, which mixing always dulls.
+    const rich = Math.min(1.2, (0.85 * top) / Math.max(1, top - low));
+    return mean.map((v) => Math.round(Math.min(1, Math.max(0, 1 - ((top - v) / top) * Math.max(1, rich))) * 247)) as Rgb;
+  });
+}
+
+/** The colour at [x], [y] (0 to 1 across the cover) between its four quarters. */
+export function tintAt(quarters: Rgb[], x: number, y: number): Rgb {
+  const across = Math.min(1, Math.max(0, x));
+  const down = Math.min(1, Math.max(0, y));
+  return [0, 1, 2].map((c) => {
+    const top = quarters[0]![c]! + (quarters[1]![c]! - quarters[0]![c]!) * across;
+    const foot = quarters[2]![c]! + (quarters[3]![c]! - quarters[2]![c]!) * across;
+    return Math.round(top + (foot - top) * down);
+  }) as Rgb;
+}

@@ -76,6 +76,57 @@ func edgeSpot(_ part: Double, side: Double, corner: Double, gap: Double) -> (at:
     return (at, out)
 }
 
+/// The colours of a cover's four quarters as lights on black: top left, top right, bottom left, bottom right.
+struct CoverTints: Equatable {
+    var quarters: [SIMD3<Double>]
+    static let plain = CoverTints(quarters: Array(repeating: SIMD3(0.92, 0.92, 0.94), count: 4))
+
+    init(quarters: [SIMD3<Double>]) { self.quarters = quarters }
+
+    init?(_ image: UIImage) {
+        guard let picture = image.cgImage else { return nil }
+        let side = 16
+        var dots = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = dots.withUnsafeMutableBytes { bytes -> Bool in
+            guard let context = CGContext(data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return nil }
+        quarters = (0..<4).map { quarter in
+            var found: [(rgb: SIMD3<Double>, score: Double)] = []
+            for i in 0..<64 {
+                let x = i % 8 + (quarter % 2) * 8, y = i / 8 + (quarter / 2) * 8, at = (y * side + x) * 4
+                let rgb = SIMD3(Double(dots[at]), Double(dots[at + 1]), Double(dots[at + 2])) / 255
+                let top = rgb.max()
+                found.append((rgb, top > 0 ? (top - rgb.min()) / top * (0.35 + top) : 0))
+            }
+            // The liveliest of them, as bright as they go and a little richer than their mean. Greys stay grey.
+            let best = found.sorted { $0.score > $1.score }.prefix(13)
+            let mean = best.reduce(SIMD3<Double>()) { $0 + $1.rgb } / Double(best.count)
+            let top = mean.max()
+            guard top > 0.004 else { return CoverTints.plain.quarters[0] }
+            let rich = max(1, min(1.2, 0.85 * top / max(0.004, top - mean.min())))
+            let lit = SIMD3<Double>(repeating: 1) - (SIMD3<Double>(repeating: top) - mean) / top * rich
+            return lit.clamped(lowerBound: SIMD3<Double>(), upperBound: SIMD3<Double>(repeating: 1)) * 0.97
+        }
+    }
+
+    func toward(_ other: CoverTints, _ part: Double) -> CoverTints {
+        CoverTints(quarters: zip(quarters, other.quarters).map { $0 + ($1 - $0) * part })
+    }
+
+    /// The colour between the four at a place on the cover, 0 to 1 each way.
+    func at(_ x: Double, _ y: Double) -> Color {
+        let across = min(1, max(0, x)), down = min(1, max(0, y))
+        let top = quarters[0] + (quarters[1] - quarters[0]) * across, foot = quarters[2] + (quarters[3] - quarters[2]) * across
+        let c = top + (foot - top) * down
+        return Color(red: c.x, green: c.y, blue: c.z)
+    }
+}
+
 /// A quiet screen for an iPhone on its stand: the time, the cover with the sound moving around it and the words being sung. A tap leaves it.
 struct AmbientPage: View {
     @Environment(Player.self) private var player
@@ -153,8 +204,10 @@ private struct LiveCover: View {
     @Environment(\.scenePhase) private var phase
     /// The player reports its place a few times a second; between reports the clock carries on.
     @State private var anchor = (at: 0.0, date: Date.now)
-    /// The cover's own colour, brightened so it shows on black.
-    @State private var tint = Color.white
+    /// The cover's four quarters, each lighting the part of the ring beside it. The old ones stay a moment to glide from.
+    @State private var tints = CoverTints.plain
+    @State private var before = CoverTints.plain
+    @State private var changed = Date.distantPast
     private static let bars = 92, trail = 1.5, reach = 40.0
 
     var body: some View {
@@ -162,38 +215,24 @@ private struct LiveCover: View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !live)) { time in
             let at = anchor.at + (player.playing ? min(0.6, max(0, time.date.timeIntervalSince(anchor.date))) * AppModel.shared.store.settings.speed : 0)
             let pulse = live ? beat(at) : 0
+            let now = before.toward(tints, glide(time.date))
             Cover(song: player.song, corner: 18).scaleEffect(1 + 0.035 * pulse)
                 .background {
-                    if let shape { Canvas { context, size in draw(shape, at, pulse, &context, size) }.padding(-LiveCover.reach).opacity(live ? 1 : 0.35).transition(.opacity) }
+                    if let shape { Canvas { context, size in draw(shape, at, pulse, now, &context, size) }.padding(-LiveCover.reach).opacity(live ? 1 : 0.35).transition(.opacity) }
                 }
         }
         .onChange(of: player.position, initial: true) { _, at in anchor = (at, .now) }
         .task(id: player.song?.art) {
-            tint = Cover.colours(player.song)[0]
-            if let song = player.song, let image = await Covers.load(song, AppModel.shared.store.settings.servers), let found = LiveCover.colour(image), !Task.isCancelled { tint = found }
+            var found = CoverTints.plain
+            if let song = player.song, let image = await Covers.load(song, AppModel.shared.store.settings.servers) { found = CoverTints(image) ?? .plain }
+            guard !Task.isCancelled else { return }
+            before = before.toward(tints, glide(.now))
+            tints = found
+            changed = .now
         }
     }
 
-    private static func colour(_ image: UIImage) -> Color? {
-        guard let small = image.cgImage else { return nil }
-        // Sixteen dots of the cover, and the liveliest of them.
-        var dots = [UInt8](repeating: 0, count: 64)
-        let drawn = dots.withUnsafeMutableBytes { bytes -> Bool in
-            guard let context = CGContext(data: bytes.baseAddress, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            context.interpolationQuality = .medium
-            context.draw(small, in: CGRect(x: 0, y: 0, width: 4, height: 4))
-            return true
-        }
-        guard drawn else { return nil }
-        var best: (score: CGFloat, hue: CGFloat, saturation: CGFloat) = (-1, 0, 0)
-        for i in stride(from: 0, to: 64, by: 4) {
-            var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            UIColor(red: CGFloat(dots[i]) / 255, green: CGFloat(dots[i + 1]) / 255, blue: CGFloat(dots[i + 2]) / 255, alpha: 1).getHue(&h, saturation: &s, brightness: &b, alpha: &a)
-            let score = s * (0.4 + b)
-            if score > best.score { best = (score, h, s) }
-        }
-        return Color(hue: Double(best.hue), saturation: Double(min(0.8, best.saturation)), brightness: 0.95)
-    }
+    private func glide(_ now: Date) -> Double { let t = min(1, max(0, now.timeIntervalSince(changed) / 1.2)); return t * t * (3 - 2 * t) }
 
     /// The beat Automix found, or where nothing was found the kick in the sound itself.
     private func beat(_ at: Double) -> Double {
@@ -205,11 +244,15 @@ private struct LiveCover: View {
         return shape.kick(at)
     }
 
-    private func draw(_ shape: SoundShape, _ at: Double, _ pulse: Double, _ context: inout GraphicsContext, _ size: CGSize) {
+    private func draw(_ shape: SoundShape, _ at: Double, _ pulse: Double, _ tints: CoverTints, _ context: inout GraphicsContext, _ size: CGSize) {
         let side = size.width - 2 * LiveCover.reach
         let middle = CGPoint(x: size.width / 2, y: size.height / 2), far = size.width / 2
-        context.fill(Path(ellipseIn: CGRect(x: middle.x - far, y: middle.y - far, width: far * 2, height: far * 2)),
-                     with: .radialGradient(Gradient(colors: [tint.opacity(0.3 + 0.5 * pulse), .clear]), center: middle, startRadius: side * 0.3, endRadius: far))
+        // Each quarter glows out of its own corner.
+        for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            let from = CGPoint(x: middle.x + (x - 0.5) * side * 0.4, y: middle.y + (y - 0.5) * side * 0.4), reach = far * 0.8
+            context.fill(Path(ellipseIn: CGRect(x: from.x - reach, y: from.y - reach, width: reach * 2, height: reach * 2)),
+                         with: .radialGradient(Gradient(colors: [tints.at(x, y).opacity(0.22 + 0.36 * pulse), .clear]), center: from, startRadius: side * 0.2, endRadius: reach))
+        }
         context.translateBy(x: LiveCover.reach, y: LiveCover.reach)
         for i in 0..<LiveCover.bars {
             let part = (Double(i) + 0.5) / Double(LiveCover.bars), down = 1 - abs(part * 2 - 1)
@@ -219,7 +262,7 @@ private struct LiveCover: View {
             var bar = Path()
             bar.move(to: spot.at)
             bar.addLine(to: CGPoint(x: spot.at.x + spot.out.dx * long, y: spot.at.y + spot.out.dy * long))
-            context.stroke(bar, with: .color((down > 0.5 ? tint : .white).opacity(0.3 + 0.6 * level)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            context.stroke(bar, with: .color(tints.at(spot.at.x / side, spot.at.y / side).opacity(0.42 + 0.55 * level)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
         }
     }
 }

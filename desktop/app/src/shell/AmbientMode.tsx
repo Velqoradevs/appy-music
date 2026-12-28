@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { highestArtwork, sizedArtwork } from '@/lib/artwork';
+import { artworkAtPixels, highestArtwork, sizedArtwork } from '@/lib/artwork';
 import { useReducedMotion } from '@/data/spotify/canvas';
 import type { LyricLine } from '@/lyrics/model';
 import { adjustedLyricsPositionMs, useLyricsSettings } from '@/lyrics/settings';
@@ -7,7 +7,7 @@ import { useLyrics } from '@/lyrics/useLyrics';
 import { useLook } from '@/state/look';
 import { getPlayhead, listenIn, usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
-import { edgeSpot, SoundTrail, sungPieces, sungShare } from './ambientRing';
+import { edgeSpot, quarterTints, type Rgb, SoundTrail, sungPieces, sungShare, tintAt } from './ambientRing';
 
 /** Starts Ambient Mode by itself when the full-screen player has been left alone, and shows it when asked for. */
 export function AmbientHost() {
@@ -45,6 +45,22 @@ const REACH = 52;
 /** Thirty drawings a second are plenty for something this dim. */
 const FRAME_MS = 1000 / 30 - 4;
 
+const PLAIN: Rgb[] = [0, 1, 2, 3].map(() => [235, 235, 240]);
+
+/** The colours of a cover's quarters. Fails where the picture's host doesn't let its pixels be read. */
+async function coverTints(url: string): Promise<Rgb[]> {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.referrerPolicy = 'no-referrer';
+  img.src = artworkAtPixels(url, 60);
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 16;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(img, 0, 0, 16, 16);
+  return quarterTints(ctx.getImageData(0, 0, 16, 16).data, 16);
+}
+
 /**
  * The cover with the sound around it: what is heard now stands at the top of the ring and runs down both sides,
  * and the bass moves the cover and the glow behind it.
@@ -52,14 +68,16 @@ const FRAME_MS = 1000 / 30 - 4;
 function LiveCover({ url, playing }: { url: string; playing: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const cover = useRef<HTMLImageElement>(null);
-  const tint = useRef('#8f9bff');
+  // The cover's four quarters, each lighting the part of the ring beside it: what is shown, and what it glides towards.
+  const shown = useRef<Rgb[]>(PLAIN);
+  const wanted = useRef<Rgb[]>(PLAIN);
 
   useEffect(() => {
     let gone = false;
-    void import('@/playback/automix').then(async ({ loadWavePalette }) => {
-      const palette = await loadWavePalette(url);
-      if (!gone) tint.current = palette.low;
-    }).catch(() => {});
+    void coverTints(url).then(
+      (tints) => !gone && (wanted.current = tints),
+      () => !gone && (wanted.current = PLAIN),
+    );
     return () => {
       gone = true;
     };
@@ -79,8 +97,10 @@ function LiveCover({ url, playing }: { url: string; playing: boolean }) {
     const draw = (ms: number) => {
       frame = requestAnimationFrame(draw);
       if (!ear || ms - last < FRAME_MS) return;
+      const glide = 1 - Math.exp(-Math.min(200, ms - last) / 420);
       last = ms;
       const { node } = ear;
+      shown.current = shown.current.map((from, i) => from.map((v, c) => v + (wanted.current[i]![c]! - v) * glide) as Rgb);
       if (!wave.length) {
         wave = new Float32Array(node.fftSize);
         bins = new Uint8Array(node.frequencyBinCount);
@@ -102,12 +122,12 @@ function LiveCover({ url, playing }: { url: string; playing: boolean }) {
       ctx.clearRect(-REACH, -REACH, side + 2 * REACH, side + 2 * REACH);
       ctx.lineCap = 'round';
       const thick = Math.max(3, side / 95);
-      ctx.strokeStyle = tint.current;
       for (let i = 0; i < BARS; i++) {
         const spot = edgeSpot((i + 0.5) / BARS, side, 18, 14);
         const down = 1 - Math.abs(((i + 0.5) / BARS) * 2 - 1);
         const level = trail.level(now - down * TRAIL_SEC);
         const long = (0.06 + level * level * (1 - 0.35 * down) * (0.82 + 0.18 * trail.pulse)) * (REACH - 22);
+        ctx.strokeStyle = `rgb(${tintAt(shown.current, spot.x / side, spot.y / side).join()})`;
         ctx.beginPath();
         ctx.moveTo(spot.x, spot.y);
         ctx.lineTo(spot.x + spot.outX * long, spot.y + spot.outY * long);

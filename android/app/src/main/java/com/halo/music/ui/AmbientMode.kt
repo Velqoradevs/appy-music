@@ -42,10 +42,10 @@ import kotlin.math.cos
 import kotlin.math.abs
 import kotlin.math.PI
 import com.music.bitchord.playback.smart.TrackAnalysis
-import com.halo.music.library.rememberCoverColors
 import com.halo.music.automix.SoundShape
 import com.halo.music.automix.BeatPhase
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
@@ -150,7 +150,9 @@ private fun AmbientPage(song: Song, data: PageData) {
         animate(pulse.floatValue, 0f, animationSpec = tween(500)) { v, _ -> pulse.floatValue = v }
     }
     val drift = rememberInfiniteTransition(label = "ambient").animateFloat(-1f, 1f, infiniteRepeatable(tween(90_000, easing = LinearEasing), RepeatMode.Reverse), label = "drift")
-    val colors by rememberCoverColors(song)
+    // The cover's four quarters, each lighting the part of the ring beside it, and gliding over when the song changes.
+    val quarters by produceState(List(4) { Color.White }, song.id) { value = app.artwork.meshOf(song).map(::lit) }
+    val tints = List(4) { i -> androidx.compose.animation.animateColorAsState(quarters[i], tween(1_200), label = "tint") }
     // The ring takes room of its own, which a short screen has to find in the cover.
     val side = if (moving && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 740) 196.dp else 250.dp
     val awake = animateFloatAsState(if (moving && playing && shape != null) 1f else 0f, tween(900), label = "awake")
@@ -158,7 +160,7 @@ private fun AmbientPage(song: Song, data: PageData) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0.5f + 0.12f * pulse.floatValue }) { FluidArtwork(song, moving && playing && settings.movingBackdrop, Modifier.fillMaxSize()) }
         Column(Modifier.fillMaxWidth().padding(34.dp).graphicsLayer { translationX = drift.value * 12.dp.toPx(); translationY = -drift.value * 18.dp.toPx() }, Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
             Clock()
-            Box(Modifier.padding(vertical = if (moving) 24.dp else 0.dp).size(side).soundAround(colors.vivid, { shape }, clock, pulse, awake), Alignment.Center) {
+            Box(Modifier.padding(vertical = if (moving) 24.dp else 0.dp).size(side).soundAround(tints, { shape }, clock, pulse, awake), Alignment.Center) {
                 Cover(song, Artwork.FULL, Modifier.fillMaxSize().graphicsLayer { val s = 1f + 0.035f * pulse.floatValue; scaleX = s; scaleY = s }, 18.dp, border = false)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -170,6 +172,14 @@ private fun AmbientPage(song: Song, data: PageData) {
     }
 }
 
+/** A cover's colour as a light on black: as bright as it goes, and its own hue. Greys stay grey. */
+internal fun lit(color: Color): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(color.toArgb(), hsv)
+    hsv[2] = 0.97f
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
 /** The beat Automix found, or where nothing was found the kick in the sound itself. 0 to 1. */
 private fun beat(analysis: TrackAnalysis, shape: SoundShape?, at: Double): Float {
     if (analysis.isUsable) BeatPhase.at(analysis, at)?.let { (since, beat) -> return exp(-since * 3.4 / beat.coerceIn(0.35, 1.0)).toFloat() * (0.45f + 0.55f * (shape?.level(at) ?: 1f)) }
@@ -178,27 +188,33 @@ private fun beat(analysis: TrackAnalysis, shape: SoundShape?, at: Double): Float
 
 /**
  * The song's own loudness as a ring of bars that follows the cover's edge. What is heard now stands at the top and runs
- * down both sides, so each bar is a moment a little further back. A glow in the cover's colour swells behind on the beat.
+ * down both sides, so each bar is a moment a little further back. Every bar has the colour of the cover beside it, and a glow in the same colours swells behind on the beat.
  */
-private fun Modifier.soundAround(tint: Color, shape: () -> SoundShape?, clock: State<Long>, pulse: State<Float>, awake: State<Float>) = drawWithCache {
+private fun Modifier.soundAround(tints: List<State<Color>>, shape: () -> SoundShape?, clock: State<Long>, pulse: State<Float>, awake: State<Float>) = drawWithCache {
     val gap = 13.dp.toPx()
     val spots = List(BARS) { edgeSpot((it + 0.5f) / BARS, size.width, size.height, 18.dp.toPx(), gap) }
     val tall = 19.dp.toPx()
     val thick = 3.dp.toPx()
     val middle = Offset(size.width / 2, size.height / 2)
-    val glow = Brush.radialGradient(listOf(tint, Color.Transparent), middle, size.maxDimension * 0.86f)
+    val far = size.maxDimension * 0.86f
     onDrawBehind {
         val on = awake.value
         if (on <= 0.01f) return@onDrawBehind
         val beat = pulse.value
-        drawCircle(glow, size.maxDimension * 0.86f, middle, alpha = on * (0.14f + 0.34f * beat))
+        // Each quarter glows out of its own corner.
+        for (i in 0..3) {
+            val from = Offset(middle.x + size.width * (if (i % 2 == 0) -0.22f else 0.22f), middle.y + size.height * (if (i < 2) -0.22f else 0.22f))
+            drawCircle(Brush.radialGradient(listOf(tints[i].value, Color.Transparent), from, far * 0.8f), far * 0.8f, from, alpha = on * (0.10f + 0.24f * beat))
+        }
         val sound = shape() ?: return@onDrawBehind
         val at = clock.value / 1000.0
         spots.forEachIndexed { i, spot ->
             val down = 1f - abs((i + 0.5f) / BARS * 2 - 1f)
             val level = sound.level(at - down * TRAIL)
             val long = (0.08f + level * level * (1f - 0.35f * down) * (0.82f + 0.18f * beat)) * tall * on
-            drawLine(lerp(Color.White, tint, 0.25f + 0.6f * down), Offset(spot.x, spot.y), Offset(spot.x + spot.outX * long, spot.y + spot.outY * long), thick, StrokeCap.Round, alpha = on * (0.3f + 0.6f * level))
+            val across = (spot.x / size.width).coerceIn(0f, 1f)
+            val tint = lerp(lerp(tints[0].value, tints[1].value, across), lerp(tints[2].value, tints[3].value, across), (spot.y / size.height).coerceIn(0f, 1f))
+            drawLine(tint, Offset(spot.x, spot.y), Offset(spot.x + spot.outX * long, spot.y + spot.outY * long), thick, StrokeCap.Round, alpha = on * (0.42f + 0.55f * level))
         }
     }
 }

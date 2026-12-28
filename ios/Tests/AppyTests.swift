@@ -1,5 +1,6 @@
 import AVFoundation
 import AppyEngine
+import UIKit
 import XCTest
 @testable import AppyMusic
 
@@ -438,5 +439,23 @@ private typealias Song = AppyMusic.Song
             XCTAssertEqual(a.at.x + m.at.x, 250, accuracy: 0.01)
             XCTAssertEqual(a.at.y, m.at.y, accuracy: 0.01)
         }
+    }
+
+    func testCoverTintsKeepTheirQuarter() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64), format: format).image { context in
+            for (i, colour) in [UIColor(red: 0.5, green: 0.05, blue: 0.05, alpha: 1), UIColor(red: 0.05, green: 0.4, blue: 0.05, alpha: 1),
+                                UIColor(red: 0.05, green: 0.1, blue: 0.6, alpha: 1), UIColor(white: 0.3, alpha: 1)].enumerated() {
+                colour.setFill()
+                context.fill(CGRect(x: i % 2 * 32, y: i / 2 * 32, width: 32, height: 32))
+            }
+        }
+        let found = try XCTUnwrap(CoverTints(image)).quarters
+        XCTAssertGreaterThan(found[0].x, 0.9)
+        XCTAssertLessThan(found[0].y, 0.3)
+        XCTAssertGreaterThan(found[1].y, 0.9)
+        XCTAssertGreaterThan(found[2].z, 0.9)
+        XCTAssertEqual(found[3].x, found[3].y, accuracy: 0.03)
     }
 }
