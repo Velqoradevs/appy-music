@@ -317,21 +317,32 @@ struct LibraryPage: View {
                     if store.settings.online { NavigationLink { LinkPage() } label: { Label("Import From a Link", systemImage: "link") } }
                     Button("New Playlist", systemImage: "plus") { store.data.playlists.append(Playlist(name: "Playlist \(store.data.playlists.count + 1)")) }
                 }
-                Section("Songs") {
+                Section {
                     let songs = (store.settings.songsSort ?? .library).sorted(library.songs, reversed: store.settings.songsReversed ?? false)
                     if songs.isEmpty { Button("Add Music from Files", systemImage: "plus") { adding = true } } else {
                         PlayButtons(songs: songs)
-                        Picker("Sort by", selection: Binding(get: { store.settings.songsSort ?? .library }, set: { store.settings.songsSort = $0 })) { ForEach(SongOrder.allCases, id: \.self) { Text($0.rawValue) } }
-                        Toggle("Reverse Order", isOn: Binding(get: { store.settings.songsReversed ?? false }, set: { store.settings.songsReversed = $0 }))
                     }
                     ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in SongRow(song: song) { player.play(songs, from: i) } }
-                }
+                } header: { HStack { Text("Songs"); Spacer(); if !library.songs.isEmpty { SortMenu() } } }
             }
             .listStyle(.plain).navigationTitle("Library")
             .toolbar { Button("Add Music", systemImage: "plus") { adding = true } }
             .refreshable { await library.scan() }
             .modifier(Importing(on: $adding))
         }
+    }
+}
+
+/// Beside the heading, so that it takes no room from the songs.
+private struct SortMenu: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        let order = store.settings.songsSort ?? .library
+        Menu {
+            Picker("Sort by", selection: Binding(get: { order }, set: { store.settings.songsSort = $0 })) { ForEach(SongOrder.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+            Toggle("Reverse Order", isOn: Binding(get: { store.settings.songsReversed ?? false }, set: { store.settings.songsReversed = $0 }))
+        } label: { Label(order.rawValue, systemImage: "arrow.up.arrow.down").font(.subheadline) }
+        .accessibilityLabel("Sort Songs")
     }
 }
 

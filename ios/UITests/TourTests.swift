@@ -45,8 +45,11 @@ final class TourTests: XCTestCase {
         sleep(1)
         shot("02-library")
         // Home keeps its own copy of the song behind this page, so take the one a finger could reach.
+        // It has to be there without scrolling: the songs are what this page is for.
+        XCTAssertTrue(app.buttons["Sort Songs"].firstMatch.exists, "the songs cannot be sorted")
+        let bar = app.tabBars.firstMatch.frame.minY
         let rows = app.buttons.containing(.staticText, identifier: "First Light 124").allElementsBoundByIndex
-        try XCTUnwrap(rows.first { $0.isHittable }, "the song cannot be tapped").tap()
+        try XCTUnwrap(rows.first { $0.isHittable && $0.frame.midY < bar }, "the song cannot be tapped").tap()
         openPlayer()
         let elapsed = app.staticTexts["elapsed"], title = app.staticTexts["title"]
         XCTAssertTrue(app.staticTexts["title"].label.contains("First Light"))
