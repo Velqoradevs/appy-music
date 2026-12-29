@@ -96,7 +96,9 @@ struct RemoteSource: Identifiable, Codable, Hashable {
 
 struct RemoteMusicPage: View {
     @Environment(Player.self) private var player
-    @State private var sources = RemoteSource.saved
+    @State private var sources: [RemoteSource] = []
+    /// Until they are read, nothing may be added: it would be saved over them.
+    @State private var ready = false
     @State private var address = ""
     @State private var user = ""
     @State private var password = ""
@@ -121,7 +123,7 @@ struct RemoteMusicPage: View {
                         address = ""; user = ""; password = ""; status = ""
                     } catch { status = error.localizedDescription }
                 }
-            }.textInputAutocapitalization(.never).autocorrectionDisabled()
+            }.textInputAutocapitalization(.never).autocorrectionDisabled().disabled(!ready)
             Section("Search or browse") {
                 TextField("Song or artist",text:$query)
                 ForEach(sources) { source in
@@ -145,5 +147,10 @@ struct RemoteMusicPage: View {
             if !status.isEmpty { Text(status) }
             ForEach(songs) { song in Button(song.title + " · " + song.artist) { player.play([song]) } }
         }.navigationTitle("WebDAV and Add-ons")
+        .task {
+            guard !ready else { return }
+            sources = await Task.detached { RemoteSource.saved }.value
+            ready = true
+        }
     }
 }

@@ -173,11 +173,16 @@ jobs:
             xcrun simctl uninstall "$UDID" com.appy.music 2> /dev/null
             xcrun simctl spawn "$UDID" log stream --level info --predicate 'subsystem == "com.appy.music"' --style compact > seen/$NAME/app.log 2>&1 &
             LOG=$!
+            # What the app's threads are doing, every few seconds: a page that hangs is otherwise only a test that ran out of time.
+            (while sleep 4; do P=$(pgrep -f 'AppyMusic.app/AppyMusic' | head -1); [ -n "$P" ] && sudo sample "$P" 1 10 -file "seen/$NAME/threads-$(date +%H%M%S).txt" > seen/$NAME/sampler.log 2>&1; done) &
+            SAMPLER=$!
             use() { rm -rf Tests.xcresult; xcodebuild test-without-building -xctestrun "$(ls Products/*.xctestrun)" -destination "id=$UDID" -only-testing:$SUITE -resultBundlePath Tests.xcresult > test.log 2>&1; }
             use; CODE=$?
             # A cold simulator sometimes never lets the test helper in. That is not the app's doing, and only that is tried again.
             if [ $CODE != 0 ] && grep -qE 'Timed out waiting for AX loaded|failed to initialize for UI testing' test.log; then echo "The simulator was not ready; once more"; use; CODE=$?; fi
-            kill $LOG
+            kill $LOG $SAMPLER; sudo chown -R "$USER" seen
+            # Only what was caught while something was wrong is worth keeping.
+            [ $CODE = 0 ] && rm -f seen/$NAME/threads-*.txt
             grep -E "APPY|error:|Test Case.*(passed|failed|skipped)|TEST " test.log | cut -c1-400
             # A name that matches nothing passes too, and would prove nothing.
             grep -qE "Test Case.*passed" test.log || CODE=1

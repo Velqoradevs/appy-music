@@ -232,8 +232,8 @@ import SwiftUI
         if built { engine.pause() }
         do { try session.setPreferredSampleRate(rate) } catch { log.error("Sample rate: \(error.localizedDescription, privacy: .public)") }
     }
-    /// Where the sound goes, and at what rate, for the settings.
-    var output: String {
+    /// Where the sound goes, and at what rate, for the settings. The sound system can take its time to answer.
+    nonisolated static func output() -> String {
         let session = AVAudioSession.sharedInstance()
         guard let port = session.currentRoute.outputs.first else { return "Nothing" }
         return "\(port.portName), \((session.sampleRate / 1000).formatted()) kHz"

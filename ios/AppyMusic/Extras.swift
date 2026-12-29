@@ -19,14 +19,18 @@ struct OutputProfile: Identifiable, Codable, Equatable {
     var id: String { uid }
     var name: String
     var matchRate: Bool
-    static var connected: AVAudioSessionPortDescription? {
-        AVAudioSession.sharedInstance().currentRoute.outputs.first { $0.portType == .usbAudio }
+    struct Port: Equatable, Sendable { let uid: String, portName: String }
+    /// Asks the sound system, which can take its time to answer: never from a page that is being drawn.
+    static var connected: Port? {
+        AVAudioSession.sharedInstance().currentRoute.outputs.first { $0.portType == .usbAudio }.map { Port(uid: $0.uid, portName: $0.portName) }
     }
+    static func look() async -> Port? { await Task.detached(priority: .userInitiated) { connected }.value }
 }
 
 struct OutputProfileSection: View {
     @Environment(Store.self) private var store
-    @State private var port = OutputProfile.connected
+    @State private var port: OutputProfile.Port?
+    @State private var changes = 0
     var body: some View {
         let profiles = Binding<[OutputProfile]>(get: { store.settings.outputProfiles ?? [] },
                                                  set: { store.settings.outputProfiles = $0 })
@@ -44,9 +48,8 @@ struct OutputProfileSection: View {
                 }
             }.onDelete { profiles.wrappedValue.remove(atOffsets: $0) }
         }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in
-            port = OutputProfile.connected
-        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main)) { _ in changes += 1 }
+        .task(id: changes) { port = await OutputProfile.look() }
     }
 }
 
@@ -100,7 +103,7 @@ struct ScrobblePage: View {
     @State private var secret = ""
     @State private var username = ""
     @State private var password = ""
-    @State private var signed = !Secrets.get("lf-session").isEmpty
+    @State private var signed = false
     @State private var message = ""
     @State private var busy = false
     var body: some View {
@@ -140,5 +143,7 @@ struct ScrobblePage: View {
             }
             if !message.isEmpty { Text(message) }
         }.navigationTitle("Last.fm")
+        // The keychain can keep one waiting, so it is not asked while the page is made.
+        .task { signed = await Task.detached { !Secrets.get("lf-session").isEmpty }.value }
     }
 }

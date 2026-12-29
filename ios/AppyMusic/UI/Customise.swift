@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 struct Customise: View {
@@ -91,15 +92,21 @@ struct Customise: View {
         }.navigationTitle("Sound and Equaliser").navigationBarTitleDisplayMode(.inline)
     }
 
+    /// Asked of the sound system, which may take its time, so not while the page is drawn.
+    @State private var output = ""
     private var dacPage: some View {
         @Bindable var store = store
         return Form {
                 Section {
                     Toggle("Match Sample Rate", isOn: $store.settings.matchRate)
-                    LabeledContent("Playing Through", value: player.output)
+                    LabeledContent("Playing Through", value: output)
                 } header: { Text("DAC and Output") } footer: { Text("With a USB DAC connected, the iPhone is asked to run it at each song's own rate, so lossless music is not converted on the way.") }
             OutputProfileSection()
         }.navigationTitle("DAC and Output").navigationBarTitleDisplayMode(.inline)
+        .task {
+            output = await Task.detached { Player.output() }.value
+            for await _ in NotificationCenter.default.notifications(named: AVAudioSession.routeChangeNotification).map({ _ in () }) { output = await Task.detached { Player.output() }.value }
+        }
     }
 
     private var lookPage: some View {
