@@ -52,6 +52,7 @@ struct NowPlaying: View {
                 })
         }
         .environment(\.colorScheme, .dark)
+        .artistSheet(true)
         .onAppear { withAnimation(Dock.spring) { place = 0 } }
         .onChange(of: player.song == nil) { _, none in if none { close() } }
         .fullScreenCover(isPresented: $ambient) { AmbientPage() }
@@ -108,7 +109,8 @@ struct NowPlaying: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(player.song?.title ?? "").font(.title2.bold()).lineLimit(1).accessibilityIdentifier("title")
-                Text(player.song?.artist ?? "").font(.title3).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                Button { Router.shared.song = player.song } label: { Text(player.song?.artist ?? "").font(.title3).foregroundStyle(.white.opacity(0.65)).lineLimit(1) }
+                    .buttonStyle(.plain).disabled(!store.settings.online).accessibilityIdentifier("artist")
             }.contentTransition(.opacity).animation(.smooth, value: player.song)
             Spacer(minLength: 0)
             if let song = player.song {
@@ -285,11 +287,28 @@ struct Backdrop: View {
     }
 }
 
+/// Where the next song comes in: light that swells out of the bar and sinks back into it. A mix has no hard edge in time, so its mark has none either.
+struct MixGlow: View {
+    let from: Double, to: Double, width: Double
+    static func stops(toEnd: Bool) -> [Gradient.Stop] {
+        let rise: [Gradient.Stop] = (0...6).map { i in let t = Double(i) / 6; return Gradient.Stop(color: .white.opacity(0.36 * t * t * (3 - 2 * t)), location: 0.42 * t) }
+        // Up to the end of the song it stays lit to the end of the bar: a fall there would leave a loose dot.
+        if toEnd { return rise + [Gradient.Stop(color: .white.opacity(0.36), location: 1)] }
+        return rise + rise.reversed().map { Gradient.Stop(color: $0.color, location: 1 - $0.location) }
+    }
+    var body: some View {
+        let toEnd: Bool = to > 0.97, last: Double = toEnd ? width : width * to
+        let first: Double = max(0, min(width * from, last - 28))
+        LinearGradient(stops: MixGlow.stops(toEnd: toEnd), startPoint: .leading, endPoint: .trailing).frame(width: max(0, last - first)).offset(x: first)
+    }
+}
+
 struct Scrubber: View {
     @Environment(Player.self) private var player
     @Environment(Analyzer.self) private var analyzer
     @Environment(Store.self) private var store
     @State private var dragging: Double?
+    @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         let length = max(player.duration, 1), at = dragging ?? player.position
         VStack(spacing: 8) {
@@ -297,12 +316,15 @@ struct Scrubber: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.25))
                     // Where the next song will come in.
-                    if let next = player.upcoming { Capsule().fill(.white.opacity(0.3)).frame(width: max(4, g.size.width * (next.end - next.start) / length)).offset(x: g.size.width * next.start / length) }
-                    Rectangle().fill(.white.opacity(0.9)).frame(width: g.size.width * min(1, at / length))
+                    if let next = player.upcoming, player.mix == nil { MixGlow(from: next.start / length, to: next.end / length, width: g.size.width).transition(.opacity) }
+                    // During a mix the whole bar is lit and breathes, and draws back to the new song's place after it.
+                    Rectangle().fill(.white.opacity(0.9)).frame(width: g.size.width * (player.mix != nil && dragging == nil ? 1 : min(1, at / length)))
+                        .phaseAnimator(player.mix != nil && !still ? [1.0, 0.62] : [1.0]) { bar, light in bar.opacity(light) } animation: { _ in .easeInOut(duration: 0.5) }
+                        .animation(.smooth(duration: 0.6), value: player.mix != nil)
                 }
                 .clipShape(.capsule).frame(height: dragging == nil ? 7 : 12).frame(maxHeight: .infinity).contentShape(.rect)
                 .gesture(DragGesture(minimumDistance: 0).onChanged { dragging = min(1, max(0, $0.location.x / g.size.width)) * length }.onEnded { _ in if let to = dragging { player.seek(to) }; dragging = nil })
-                .animation(.snappy, value: dragging == nil)
+                .animation(.snappy, value: dragging == nil).animation(.smooth(duration: 0.5), value: player.upcoming == nil)
             }.frame(height: 24)
                 .accessibilityElement().accessibilityLabel("Position").accessibilityValue(clock(at)).accessibilityIdentifier("scrubber")
                 .accessibilityAdjustableAction { player.seek(player.position + ($0 == .increment ? 15 : -15)) }

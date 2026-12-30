@@ -96,6 +96,7 @@ struct SongMenu: View {
         Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(song) }
         Button("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward") { player.playLast(song) }
         if song.isYouTube { Button("Start Radio", systemImage: "dot.radiowaves.left.and.right") { player.radio(song) } }
+        if store.settings.online, !song.artist.isEmpty { Button("Go to Artist", systemImage: "person.crop.circle") { Router.shared.song = song } }
         Divider()
         Button(store.isLiked(song) ? "Remove from Favourites" : "Favourite", systemImage: store.isLiked(song) ? "star.slash" : "star") { store.toggleLike(song) }
         Menu("Add to Playlist", systemImage: "text.badge.plus") {

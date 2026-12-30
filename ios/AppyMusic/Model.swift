@@ -105,6 +105,10 @@ struct Settings: Codable, Equatable {
     var matchRate = true
     var outputProfiles: [OutputProfile]?
     var scrobble: Bool?
+    /// What leaves the screen as it scrolls shrinks, fades and goes soft.
+    var scrollMotion: Bool?
+    /// What was looked for before, latest first.
+    var searches: [String]?
 
     static let accents: [(String, Color)] = [
         ("Rose", Color(red: 1, green: 0.22, blue: 0.4)), ("Orange", .orange), ("Gold", Color(red: 0.9, green: 0.68, blue: 0.2)),

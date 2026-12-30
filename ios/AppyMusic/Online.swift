@@ -61,7 +61,7 @@ private extension Dictionary where Key == String, Value == Any {
 }
 
 /// Every object called `key`, however deep, in order.
-private func find(_ key: String, in value: Any) -> [JSON] {
+func find(_ key: String, in value: Any) -> [JSON] {
     if let list = value as? [Any] { return list.flatMap { find(key, in: $0) } }
     guard let object = value as? JSON else { return [] }
     if let hit = object[key] as? JSON { return [hit] }
@@ -131,7 +131,7 @@ enum MusicSources {
 /// YouTube Music's own search, radio and sound, with YouTubeKit for the sound it does not give.
 enum YouTubeMusic {
     /// `mine` asks as the listener, and only then is their session sent.
-    private static func ask(_ path: String, _ body: JSON, mine: Bool = false) async throws -> JSON {
+    static func ask(_ path: String, _ body: JSON, mine: Bool = false) async throws -> JSON {
         var request = URLRequest(url: URL(string: "https://music.youtube.com/youtubei/v1/\(path)?prettyPrint=false")!)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -150,9 +150,9 @@ enum YouTubeMusic {
         return try await Web.json(request, "YouTube Music")
     }
 
-    private static func runs(_ value: Any?) -> [String] { ((value as? JSON)?["runs"] as? [JSON])?.compactMap { $0["text"] as? String } ?? [] }
+    static func runs(_ value: Any?) -> [String] { ((value as? JSON)?["runs"] as? [JSON])?.compactMap { $0["text"] as? String } ?? [] }
 
-    private static func song(_ id: String, _ title: String, _ about: [String], _ time: String?, _ thumbs: Any, strict: Bool = true) -> Song? {
+    static func song(_ id: String, _ title: String, _ about: [String], _ time: String?, _ thumbs: Any, strict: Bool = true) -> Song? {
         // "Artist", " & ", "Artist", " • ", "Album", " • ", "3:45"
         let parts = about.joined().components(separatedBy: " • ")
         let length = (time ?? parts.last ?? "").split(separator: ":").compactMap { Double($0) }.reduce(0) { $0 * 60 + $1 }
@@ -163,7 +163,7 @@ enum YouTubeMusic {
     }
 
     /// The addresses in the first list of thumbnails, smallest first, however deeply it is wrapped.
-    private static func pictures(_ value: Any) -> [String] {
+    static func pictures(_ value: Any) -> [String] {
         guard let object = value as? JSON else { return [] }
         if let list = object["thumbnails"] as? [JSON] { return list.compactMap { $0["url"] as? String } }
         for (_, inner) in object {
@@ -202,15 +202,18 @@ enum YouTubeMusic {
             let song = Song(id: "yt:" + id, title: title, artist: who, album: "", duration: 0, art: art)
             return Shelf.Tile(id: id, title: title, subtitle: who, art: art, song: song, browse: nil)
         }
-        // Artist and podcast pages have no list of songs to open.
-        guard let id = (go?["browseEndpoint"] as? JSON)?["browseId"] as? String, id.hasPrefix("VL") || id.hasPrefix("MPRE") else { return nil }
+        // Podcast pages have nothing to open here.
+        guard let id = (go?["browseEndpoint"] as? JSON)?["browseId"] as? String, id.hasPrefix("VL") || id.hasPrefix("MPRE") || isArtist(id) else { return nil }
         return Shelf.Tile(id: id, title: title, subtitle: about.joined(), art: art, song: nil, browse: id)
     }
 
     /// The listener's own home feed.
     static func home() async throws -> [Shelf] {
         // Anyone's page while nobody is signed in.
-        let page = try await ask("browse", ["browseId": "FEmusic_home"], mine: GoogleSession.current.withLock { $0 != nil })
+        shelves(in: try await ask("browse", ["browseId": "FEmusic_home"], mine: GoogleSession.current.withLock { $0 != nil }))
+    }
+
+    static func shelves(in page: JSON) -> [Shelf] {
         var shelves: [Shelf] = []
         for shelf in find("musicCarouselShelfRenderer", in: page) {
             guard let head = find("title", in: shelf["header"] ?? [:]).first else { continue }
@@ -347,15 +350,47 @@ enum YouTubeMusic {
         return AudioOffer.isAudioHost(plain) ? URL(string: plain) : nil
     }
 
-    /// AAC, the kind an iPhone plays by itself. `other` leaves out the first way, whose address was refused.
-    static func address(_ song: Song, light: Bool, other: Bool = false) async throws -> URL {
+    /// The ways to a song's sound. `open` needs nobody to be signed in, and `kit` is YouTubeKit's.
+    enum Way { case open, own, kit }
+
+    /// Signed out, YouTube Music's own addresses are refused for nearly every song, so there they are asked for last. An open one
+    /// is refused now and then, some only after the first megabyte, and the next is as likely to work as any.
+    static func ways(signedIn: Bool) -> [Way] { signedIn ? [.own, .open, .open, .open, .kit] : [.open, .open, .open, .open, .own, .kit] }
+    static var ways: [Way] { ways(signedIn: GoogleSession.current.withLock { $0 != nil }) }
+
+    private static let visitor = OSAllocatedUnfairLock<String?>(initialState: nil)
+
+    /// YouTube on Apple's headset, whose addresses come plain and play for anybody.
+    private static func anyone(_ id: String, light: Bool) async throws -> URL? {
         try Web.check()
-        if !other {
-            do { if let url = try await direct(song.rest, light: light) { return url } } catch {
-                try Task.checkCancellation()
-                log.warning("Direct sound: \(error.localizedDescription, privacy: .public)")
-            }
+        var client: JSON = ["clientName": "VISIONOS", "clientVersion": "1.02", "deviceMake": "Apple", "deviceModel": "RealityDevice14,1", "osName": "visionOS", "osVersion": "25.6.0.23O471", "platform": "MOBILE", "hl": "en", "gl": Locale.current.region?.identifier ?? "US"]
+        func ask(_ path: String, _ body: JSON) async throws -> JSON {
+            var request = URLRequest(url: URL(string: "https://www.youtube.com/youtubei/v1/\(path)?prettyPrint=false")!)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("com.google.visionos.youtube/1.02(RealityDevice14,1; U; CPU visionOS 25_6_0 like Mac OS X; en_US)", forHTTPHeaderField: "User-Agent")
+            if let name = client["visitorData"] as? String { request.setValue(name, forHTTPHeaderField: "X-Goog-Visitor-Id") }
+            request.httpBody = try JSONSerialization.data(withJSONObject: body.merging(["context": ["client": client]]) { a, _ in a })
+            return try await Web.json(request, "YouTube")
         }
+        if let known = visitor.withLock({ $0 }) { client["visitorData"] = known } else {
+            let made = (try await ask("visitor_id", [:])["responseContext"] as? JSON)?["visitorData"] as? String
+            visitor.withLock { $0 = made }
+            client["visitorData"] = made
+        }
+        let answer = try await ask("player", ["videoId": id, "contentCheckOk": true, "racyCheckOk": true])
+        guard let offer = AudioOffer.pick(answer, id, light: light), offer.cipher == nil else {
+            visitor.withLock { $0 = nil }
+            throw Failure(((answer["playabilityStatus"] as? JSON)?["reason"] as? String) ?? "YouTube has no sound for this song")
+        }
+        return URL(string: offer.url)
+    }
+
+    /// AAC, the kind an iPhone plays by itself.
+    static func address(_ song: Song, light: Bool, by way: Way = .open) async throws -> URL {
+        try Web.check()
+        if way == .open { if let url = try await anyone(song.rest, light: light) { return url }; throw Failure("YouTube has no sound for this song") }
+        if way == .own { if let url = try await direct(song.rest, light: light) { return url }; throw Failure("YouTube Music has no sound for this song") }
         func ask() async throws -> [YouTubeKit.Stream] { try await YouTube(videoID: song.rest, methods: [.local]).streams.filterAudioOnly().filter { $0.fileExtension == .m4a } }
         var streams: [YouTubeKit.Stream] = []
         do { streams = try await ask() } catch {
@@ -530,13 +565,20 @@ enum YouTubeMusic {
                 }
             }
             if !upgraded {
-                for attempt in 0..<3 {
-                    do { try await ranged(YouTubeMusic.address(song, light: light, other: attempt == 2), to: part); break } catch {
-                        // YouTube sometimes refuses an address it has just handed out. A fresh one usually works.
-                        if attempt == 2 { throw error }
-                        try await Task.sleep(for: .milliseconds(700 * (attempt + 1)))
+                var trouble: Error?
+                for way in YouTubeMusic.ways {
+                    do {
+                        try await ranged(YouTubeMusic.address(song, light: light, by: way), to: part)
+                        trouble = nil
+                        break
+                    } catch {
+                        try Task.checkCancellation()
+                        trouble = error
+                        // It has had enough of this phone for now, and asking on would only make that longer.
+                        if error.localizedDescription.contains("429") { break }
                     }
                 }
+                if let trouble { throw trouble }
             }
         } else {
             guard let (server, id) = Subsonic.parts(song.id, servers) else { throw Failure("Its server has been removed") }

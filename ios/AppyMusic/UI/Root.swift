@@ -10,7 +10,8 @@ struct Root: View {
 
     var body: some View {
         @Bindable var player = player
-        bar
+        DrawerFrame { bar }
+            .artistSheet(!open)
             // The page moves itself, both ways; the system only lends it the screen.
             .fullScreenCover(isPresented: $open) { NowPlaying { show(false) }.presentationBackground(.clear) }
             .alert("That did not work", isPresented: Binding(get: { player.trouble != nil }, set: { if !$0 { player.trouble = nil } })) { Button("OK") {} } message: { Text(player.trouble ?? "") }
@@ -85,12 +86,18 @@ struct Home: View {
                     if most.count > 2 { shelf("On Repeat", most) }
                     if !store.data.liked.isEmpty { shelf("Favourites", store.data.liked) }
                     if !library.songs.isEmpty { shelf("On This iPhone", library.songs) }
-                    ForEach(feed) { shelf in FeedShelf(shelf: shelf) }
+                    ForEach(feed) { shelf in FeedShelf(shelf: shelf).drifts() }
                 }.padding(.vertical, 12)
             }
+            .refreshable {
+                await library.scan()
+                if online, let fresh = try? await YouTubeMusic.home(), !fresh.isEmpty { feed = fresh }
+            }
+            .onAppear { Drawer.shared.atRoot = true }.onDisappear { Drawer.shared.atRoot = false }
             .navigationTitle("Home")
             .task(id: "\(account.signedIn) \(online)") { feed = online ? (try? await YouTubeMusic.home()) ?? [] : [] }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Menu", systemImage: "line.3.horizontal.decrease") { Drawer.shared.set(true) } }
                 ToolbarItem(placement: .topBarTrailing) { Button("Add Music", systemImage: "plus") { adding = true } }
                 ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { customising = true } }
             }
@@ -119,7 +126,7 @@ struct Home: View {
                                 Text(song.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                 Text(song.artist).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                             }.frame(width: 150, alignment: .leading)
-                        }.buttonStyle(Press()).contextMenu { SongMenu(song: song) }
+                        }.buttonStyle(Press()).contextMenu { SongMenu(song: song) }.drifts(.horizontal, soft: false)
                     }
                 }.scrollTargetLayout()
             }.contentMargins(.horizontal, 20, for: .scrollContent).scrollTargetBehavior(.viewAligned)
@@ -135,7 +142,7 @@ struct FeedShelf: View {
             Text(shelf.title).font(.title2.bold()).padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
-                    ForEach(shelf.tiles) { tile in FeedTile(tile: tile) }
+                    ForEach(shelf.tiles) { tile in FeedTile(tile: tile).drifts(.horizontal, soft: false) }
                 }.scrollTargetLayout()
             }.contentMargins(.horizontal, 20, for: .scrollContent).scrollTargetBehavior(.viewAligned)
         }
@@ -149,12 +156,13 @@ struct FeedTile: View {
         if let song = tile.song {
             Button { player.radio(song) } label: { card }.buttonStyle(Press()).contextMenu { SongMenu(song: song) }
         } else {
-            NavigationLink { YouTubePage(tile: tile) } label: { card }.buttonStyle(Press())
+            NavigationLink { if round { ArtistPage(who: ArtistRef(name: tile.title, browse: tile.browse)) } else { YouTubePage(tile: tile) } } label: { card }.buttonStyle(Press())
         }
     }
+    private var round: Bool { YouTubeMusic.isArtist(tile.browse) }
     private var card: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Cover(song: tile.face, corner: 12).frame(width: 150).padding(.bottom, 4)
+            Cover(song: tile.face, corner: round ? 75 : 12).frame(width: 150).padding(.bottom, 4)
             Text(tile.title).font(.subheadline.weight(.medium)).lineLimit(1)
             Text(tile.subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
         }.frame(width: 150, alignment: .leading)
@@ -170,128 +178,6 @@ struct Importing: ViewModifier {
         }
     }
 }
-
-struct SearchPage: View {
-    @Binding var query: String
-    @Environment(Store.self) private var store
-    @Environment(Library.self) private var library
-    @Environment(Player.self) private var player
-    @State private var category = 0
-    @State private var lists: [YouTubeMusic.Shelf.Tile] = []
-    @State private var catalogue: [LinkedTrack] = []
-    @State private var notice = ""
-    @State private var place = Place.youtube
-    @State private var found: [Song] = []
-    @State private var busy = false
-    @State private var problem: String?
-    enum Place: String, CaseIterable { case mine = "My Music", youtube = "All" }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if store.settings.online { Picker("Where", selection: $place) { ForEach(Place.allCases, id: \.self) { Text($0.rawValue) } }
-                    .pickerStyle(.segmented).listRowSeparator(.hidden).listRowBackground(Color.clear) }
-                if place == .youtube && store.settings.online {
-                    Picker("Category", selection: $category) {
-                        Text("Songs").tag(0)
-                        Text("Playlists").tag(1)
-                        if store.settings.musicOnly == false { Text("Videos").tag(2) }
-                    }.pickerStyle(.segmented)
-                }
-                if !notice.isEmpty { Text(notice) }
-                if place == .youtube && store.settings.online && !query.isEmpty && lists.isEmpty && found.isEmpty && catalogue.isEmpty {
-                    if busy { ProgressView() } else { Text(problem ?? "No results in this category") }
-                }
-                ForEach(lists) { list in
-                    Button(list.title) {
-                        Task {
-                            do {
-                                let tracks = try await YouTubeMusic.songs(list.id, mine:false)
-                                if !tracks.isEmpty { player.play(tracks) } else { notice = "No songs available" }
-                            } catch { notice = error.localizedDescription }
-                        }
-                    }
-                }
-                ForEach(Array(found.enumerated()), id: \.element.id) { i, song in
-                    SongRow(song: song) {
-                        // A YouTube song starts its own radio; elsewhere the rest of the list follows.
-                        if song.isYouTube { player.radio(song) } else { player.play(found, from: i) }
-                    }
-                }
-                ForEach(catalogue, id: \.self) { track in
-                    Button(track.title + " · " + track.artist) {
-                        Task {
-                            notice = "Finding recording…"
-                            if let match = try? await Importer.look(track, waits:[]), let song = match.song {
-                                notice = ""
-                                player.radio(song)
-                            } else { notice = "No matching recording available" }
-                        }
-                    }
-                }
-            }
-            .listStyle(.plain)
-            .overlay {
-                if !lists.isEmpty || !catalogue.isEmpty || (place == .youtube && store.settings.online && !query.isEmpty) { EmptyView() }
-                else if busy && found.isEmpty { ProgressView() }
-                else if let problem { ContentUnavailableView("Nothing came back", systemImage: "wifi.exclamationmark", description: Text(problem)) }
-                else if found.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) }
-                else if found.isEmpty { ContentUnavailableView("Find a song", systemImage: "magnifyingglass", description: Text("On this iPhone, or on YouTube Music")) }
-            }
-            .onChange(of: store.settings.musicOnly) { _, value in if value != false && category == 2 { category = 0 } }
-            .navigationTitle("Search")
-            .searchable(text: $query, prompt: "Songs and Artists")
-            .task(id: "\(query)|\(place)|\(category)|\(store.settings.online)|\(store.settings.musicOnly ?? true)") { await look() }
-        }
-    }
-
-
-    private func look() async {
-        problem = nil
-        notice = ""
-        lists = []; catalogue = []; found = []
-        let place = store.settings.online ? place : .mine
-        let words = query.trimmingCharacters(in: .whitespaces)
-        guard !words.isEmpty else { found = place == .mine ? library.songs : []; busy = false; return }
-        if place == .mine { found = library.search(words); busy = false; return }
-        busy = true
-        do {
-            try await Task.sleep(for: .milliseconds(450))
-            let songs: [Song]
-            if category == 1 {
-                let pages = try await YouTubeMusic.searchLists(words)
-                try Task.checkCancellation()
-                lists = pages
-                songs = []
-            } else if category == 2 && store.settings.musicOnly == false {
-                songs = try await YouTubeMusic.search(words, videos:true)
-            } else {
-                async let extra = try? PlaylistLink.catalogue(words)
-                async let own = MusicSources.search(words, servers: store.settings.servers)
-                let primary = try? await YouTubeMusic.search(words)
-                let more = await extra ?? []
-                try Task.checkCancellation()
-                let personal = await own
-                if primary == nil && more.isEmpty && personal.isEmpty { throw Failure("Search unavailable") }
-                // The listener's own come first: they are few, often lossless, and would be lost under YouTube's.
-                songs = personal + (primary ?? [])
-                var keys = Set(songs.map { recordingKey($0.title,$0.artist) })
-                catalogue = more.filter { keys.insert(recordingKey($0.title,$0.artist)).inserted }
-            }
-            try Task.checkCancellation()
-            var seen = Set<String>()
-            found = songs.filter { seen.insert(recordingKey($0.title,$0.artist)).inserted }
-        } catch {
-            guard !Task.isCancelled else { return }
-            found = []
-            problem = error.localizedDescription
-        }
-        busy = false
-    }
-
-
-}
-
 
 struct LibraryPage: View {
     @Environment(Account.self) private var account

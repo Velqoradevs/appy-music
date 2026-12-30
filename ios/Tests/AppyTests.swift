@@ -515,4 +515,66 @@ private typealias Song = AppyMusic.Song
         XCTAssertEqual(URLComponents(string: twice)?.queryItems?.first { $0.name == "sig" }?.value, sig)
         do { _ = try await again.address("nonsense"); XCTFail("made an address of nonsense") } catch {}
     }
+
+    private func words(_ parts: [(String, String?)]) -> JSON {
+        ["runs": parts.map { text, page -> JSON in page.map { ["text": text, "navigationEndpoint": ["browseEndpoint": ["browseId": $0]]] } ?? ["text": text] }]
+    }
+    private func line(_ title: String, _ about: [(String, String?)], video: String? = nil, page: String? = nil) -> JSON {
+        let columns: [JSON] = [words([(title, nil)]), words(about)].map { ["musicResponsiveListItemFlexColumnRenderer": ["text": $0]] }
+        var item: JSON = ["flexColumns": columns]
+        if let video { item["playlistItemData"] = ["videoId": video] }
+        if let page { item["navigationEndpoint"] = ["browseEndpoint": ["browseId": page]] }
+        return ["musicResponsiveListItemRenderer": item]
+    }
+
+    func testSearchPage() {
+        let dot: (String, String?) = (" • ", nil)
+        let card: JSON = ["title": words([("Seedhe Maut", "UCabc")]), "subtitle": words([("Artist", nil), dot, ("12.4M monthly audience", nil)]),
+                          "buttons": [["command": ["watchPlaylistEndpoint": ["playlistId": "RDAOx"]]], ["command": ["watchPlaylistEndpoint": ["playlistId": "RDEMx"]]]],
+                          "contents": [line("KODAK", [("Song", nil), dot, ("6:04", nil)], video: "v1")]]
+        func section(_ row: JSON) -> JSON { ["itemSectionRenderer": ["contents": [row]]] }
+        let sections: [JSON] = [["musicCardShelfRenderer": card],
+                                section(line("Hola Amigo", [("Song", nil), dot, ("KR$NA", "UC1"), (" & ", nil), ("Seedhe Maut", "UCabc")], video: "v2")),
+                                section(line("King", [("Artist", nil), dot, ("38.8M monthly audience", nil)], page: "UC2")),
+                                section(line("Lunch Break", [("Album", nil), dot, ("Seedhe Maut", "UCabc")], page: "MPREb_1")),
+                                section(line("A Show", [("Podcast", nil)], page: "MPSP1"))]
+        let found = YouTubeMusic.found(in: ["contents": ["sectionListRenderer": ["contents": sections]]])
+        XCTAssertEqual(found.artist?.title, "Seedhe Maut")
+        XCTAssertEqual(found.artist?.subtitle, "12.4M monthly audience")
+        XCTAssertEqual(found.lists, ArtistLists(shuffle: "RDAOx", mix: "RDEMx"))
+        XCTAssertEqual(found.best.map(\.artist), ["Seedhe Maut"])
+        XCTAssertEqual(found.best.first?.duration, 364)
+        XCTAssertEqual(found.songs.map(\.artist), ["KR$NA, Seedhe Maut"])
+        XCTAssertEqual(found.artists.map(\.title), ["King"])
+        XCTAssertEqual(found.albums.map(\.id), ["MPREb_1"])
+        XCTAssertTrue(found.playlists.isEmpty)
+        // Somebody called what was typed goes before whom the page opened with.
+        let rapper = YouTubeMusic.row(line("KR$NA", [("242M monthly audience", nil)], page: "UC1")["musicResponsiveListItemRenderer"] as! JSON)!
+        XCTAssertEqual(YouTubeMusic.better("krshna", found, [rapper])?.title, "KR$NA")
+        XCTAssertNil(YouTubeMusic.better("seedhe mout", found, [rapper]))
+        XCTAssertEqual(YouTubeMusic.better("king", found, [rapper])?.title, "King")
+    }
+
+    func testNames() {
+        XCTAssertTrue(Names.alike("krshna", "KR$NA"))
+        XCTAssertTrue(Names.alike("ap dilon", "AP Dhillon"))
+        XCTAssertTrue(Names.alike("beyonce", "Beyoncé"))
+        XCTAssertFalse(Names.alike("red", "ked"))
+        XCTAssertFalse(Names.alike("ap", "AP Dhillon"))
+        XCTAssertEqual(Names.split("Pritam, Arijit Singh & Amitabh Bhattacharya"), ["Pritam", "Arijit Singh", "Amitabh Bhattacharya"])
+    }
+
+    func testWaysToASong() {
+        XCTAssertEqual(YouTubeMusic.ways(signedIn: false).prefix(4), [.open, .open, .open, .open])
+        XCTAssertEqual(YouTubeMusic.ways(signedIn: true).first, .own)
+        XCTAssertTrue(YouTubeMusic.ways(signedIn: true).contains(.open))
+    }
+
+    func testDrawerAndMixMark() {
+        XCTAssertTrue(Drawer.opens(0.1, 3)); XCTAssertFalse(Drawer.opens(0.9, -3)); XCTAssertTrue(Drawer.opens(0.6, 0)); XCTAssertFalse(Drawer.opens(0.2, 0.4))
+        for toEnd in [true, false] {
+            let places = MixGlow.stops(toEnd: toEnd).map(\.location)
+            XCTAssertEqual(places, places.sorted()); XCTAssertEqual(places.first, 0); XCTAssertEqual(places.last, 1)
+        }
+    }
 }

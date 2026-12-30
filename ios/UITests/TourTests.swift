@@ -74,6 +74,23 @@ final class TourTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Banana Pancakes"].firstMatch.waitForExistence(timeout: 60), "YouTube Music found nothing")
         sleep(8)
         shot("08-youtube-music")
+        // An artist: who they are, and a page of their own.
+        field.tap()
+        app.buttons["Clear text"].firstMatch.tap()
+        field.typeText("jack johnson\n")
+        let card = app.descendants(matching: .any)["artist-card"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 60), "the artist was not found")
+        sleep(5)
+        shot("08a-artist-card")
+        card.tap()
+        XCTAssertTrue(app.staticTexts["Top Songs"].firstMatch.waitForExistence(timeout: 60), "the artist's page did not open")
+        sleep(6)
+        shot("08b-artist")
+        app.swipeUp()
+        sleep(2)
+        shot("08c-artist-albums")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        sleep(2)
         XCTAssertFalse(app.segmentedControls.buttons["Lossless"].exists)
         field.tap()
         app.buttons["Clear text"].firstMatch.tap()
@@ -199,6 +216,18 @@ final class TourTests: XCTestCase {
         sleep(1)
         shot("46-cover-again")
         XCTAssertTrue(app.staticTexts["elapsed"].exists, "the player went away")
+        // The menu under the app, and back again.
+        app.buttons["close"].firstMatch.tap()
+        sleep(1)
+        app.buttons["Menu"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["drawer-Downloads"].waitForExistence(timeout: 20), "the menu did not open")
+        sleep(1)
+        shot("47-drawer")
+        app.descendants(matching: .any)["drawer-close"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        sleep(1)
+        shot("48-drawer-closed")
+        XCTAssertFalse(app.buttons["drawer-Downloads"].exists, "the menu did not close")
+        XCTAssertTrue(app.buttons["mini"].isHittable)
     }
 
     /// The pictures for the website and the project page.
