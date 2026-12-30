@@ -179,7 +179,7 @@ jobs:
             use() { rm -rf Tests.xcresult; xcodebuild test-without-building -xctestrun "$(ls Products/*.xctestrun)" -destination "id=$UDID" -only-testing:$SUITE -resultBundlePath Tests.xcresult > test.log 2>&1; }
             use; CODE=$?
             # A cold simulator sometimes never lets the test helper in. That is not the app's doing, and only that is tried again.
-            if [ $CODE != 0 ] && grep -qE 'Timed out waiting for AX loaded|failed to initialize for UI testing' test.log; then echo "The simulator was not ready; once more"; use; CODE=$?; fi
+            if [ $CODE != 0 ] && grep -qE 'Timed out waiting for AX loaded|failed to initialize for UI testing|Timed out while requesting screenshot' test.log; then echo "The simulator was not ready; once more"; use; CODE=$?; fi
             kill $LOG $SAMPLER; sudo chown -R "$USER" seen
             # Only what was caught while something was wrong is worth keeping.
             [ $CODE = 0 ] && rm -f seen/$NAME/threads-*.txt

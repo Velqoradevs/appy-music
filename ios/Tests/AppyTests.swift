@@ -553,6 +553,17 @@ private typealias Song = AppyMusic.Song
         XCTAssertEqual(YouTubeMusic.better("krshna", found, [rapper])?.title, "KR$NA")
         XCTAssertNil(YouTubeMusic.better("seedhe mout", found, [rapper]))
         XCTAssertEqual(YouTubeMusic.better("king", found, [rapper])?.title, "King")
+        // A song looked for by name is the first answer itself, not only what comes under it.
+        let watch: JSON = ["watchEndpoint": ["videoId": "v9"]]
+        let title: JSON = ["runs": [["text": "Banana Pancakes", "navigationEndpoint": watch]]]
+        let song: JSON = ["title": title, "subtitle": words([("Song", nil), dot, ("Jack Johnson", "UC9"), dot, ("3:12", nil)]),
+                          "contents": [line("Go On", [("Song", nil), dot, ("Jack Johnson", "UC9")], video: "v8")]]
+        let named = YouTubeMusic.found(in: ["contents": ["sectionListRenderer": ["contents": [["musicCardShelfRenderer": song]]]]])
+        XCTAssertNil(named.artist)
+        XCTAssertEqual(named.songs.map(\.title), ["Banana Pancakes", "Go On"])
+        XCTAssertEqual(named.songs.first?.id, "yt:v9")
+        XCTAssertEqual(named.songs.first?.artist, "Jack Johnson")
+        XCTAssertEqual(named.songs.first?.duration, 192)
     }
 
     func testNames() {

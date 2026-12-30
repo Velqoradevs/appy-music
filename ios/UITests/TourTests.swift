@@ -64,6 +64,19 @@ final class TourTests: XCTestCase {
         shot("06-after-mix")
     }
 
+    /// Empties the search field, and sees that it is empty: a slow simulator can miss a tap.
+    private func clear(_ field: XCUIElement) {
+        for _ in 0..<4 {
+            field.tap()
+            let cross = app.buttons["Clear text"].firstMatch
+            if cross.waitForExistence(timeout: 10) { cross.tap() }
+            sleep(2)
+            let left = field.value as? String ?? ""
+            if left.isEmpty || left == field.placeholderValue { return }
+        }
+        XCTFail("the search field could not be emptied")
+    }
+
     /// YouTube Music, then a FLAC from a music server of the listener's own.
     func testWeb() throws {
         app.launchEnvironment["APPY_SERVER"] = "http://localhost:8123"
@@ -77,8 +90,7 @@ final class TourTests: XCTestCase {
         sleep(8)
         shot("08-youtube-music")
         // An artist: who they are, and a page of their own.
-        field.tap()
-        app.buttons["Clear text"].firstMatch.tap()
+        clear(field)
         field.typeText("jack johnson\n")
         let card = app.descendants(matching: .any)["artist-card"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 60), "the artist was not found")
@@ -94,8 +106,7 @@ final class TourTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         sleep(2)
         XCTAssertFalse(app.segmentedControls.buttons["Lossless"].exists)
-        field.tap()
-        app.buttons["Clear text"].firstMatch.tap()
+        clear(field)
         field.typeText("harbour lights\n")
         // YouTube has songs of that name too. This one is by the server's own band.
         let song = app.buttons.containing(.staticText, identifier: "Test Band").firstMatch

@@ -134,7 +134,8 @@ extension YouTubeMusic {
                 let title = runs(card["title"]).joined(), said = runs(card["subtitle"]).joined().components(separatedBy: " • ")
                 let page = goes((card["title"] as? JSON).flatMap { ($0["runs"] as? [JSON])?.first })
                 guard said[0] == "Artist", let page, isArtist(page) else {
-                    // Another kind of first answer still comes with songs worth having.
+                    // A song, album or list is the answer itself and goes first; what comes with it follows.
+                    take(topRow(card), &out)
                     for item in find("musicResponsiveListItemRenderer", in: card) { take(row(item), &out) }
                     continue
                 }
@@ -144,6 +145,16 @@ extension YouTubeMusic {
             } else { for item in find("musicResponsiveListItemRenderer", in: section) { take(row(item), &out) } }
         }
         return out
+    }
+
+    /// The first answer, which is drawn as a card, read as the line of results it would otherwise be.
+    private static func topRow(_ card: JSON) -> Row? {
+        func column(_ text: Any?) -> JSON { ["musicResponsiveListItemFlexColumnRenderer": ["text": text ?? JSON()]] }
+        let run = ((card["title"] as? JSON)?["runs"] as? [JSON])?.first
+        let end = run?["navigationEndpoint"] as? JSON ?? card["onTap"] as? JSON ?? [:]
+        let video = find("watchEndpoint", in: end).first?["videoId"] as? String
+        return row(["flexColumns": [column(card["title"]), column(card["subtitle"])], "thumbnail": card["thumbnail"] ?? JSON(),
+                    "navigationEndpoint": end, "playlistItemData": video.map { ["videoId": $0] } ?? JSON()])
     }
 
     private static func take(_ row: Row?, _ out: inout Found) {
