@@ -37,7 +37,7 @@ const action = `${actionBase} aria-pressed:bg-quinary`;
 const fading = `${action} ${fadeForVolume}`;
 const fadingFavorite = `${actionBase} ${fadeForVolume}`;
 
-/** The floating glass player pill (report ┬º1). */
+/** The floating glass player pill (report §1). */
 export function PlayerBar() {
   const sidePanel = useUi((s) => s.sidePanel);
   const toggleSidePanel = useUi((s) => s.toggleSidePanel);

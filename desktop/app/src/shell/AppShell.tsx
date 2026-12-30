@@ -19,7 +19,8 @@ import { Banner, bannerButtonClass } from './Banner';
 import { MobileTopBar } from './MobileTopBar';
 import { PlayerBar } from './PlayerBar';
 import { SidePanel } from './SidePanel';
-import { Sidebar } from './Sidebar';
+import { NavToggle, Sidebar } from './Sidebar';
+import { usePullRefresh } from './usePullRefresh';
 import { WindowControls } from './WindowControls';
 import { AudioPipelineDialog } from './AudioPipelineDialog';
 import { AutomixOverviewDialog } from './AutomixOverviewDialog';
@@ -87,6 +88,22 @@ export function AppShell() {
   const scrollRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   useRouteMemoryAndScroll(scrollRef, contentRef);
+  const pullRef = useRef<HTMLDivElement>(null);
+  usePullRefresh(scrollRef, contentRef, pullRef);
+  const navClosed = useUi((s) => s.navClosed);
+  const softRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const page = scrollRef.current;
+    if (!page) return;
+    let shown = false;
+    // Written only when it changes: at the top of a page there is nothing to soften.
+    const look = () => {
+      const now = page.scrollTop > 12;
+      if (now !== shown) softRef.current?.style.setProperty('--soft-top', (shown = now) ? '1' : '0');
+    };
+    page.addEventListener('scroll', look, { passive: true });
+    return () => page.removeEventListener('scroll', look);
+  }, []);
 
   // Scale and dim the underlying page imperatively while the full-screen player or a modal is open.
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -144,7 +161,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="grid h-full grid-rows-[minmax(0,1fr)_auto]">
+    <div className="app-frame grid h-full grid-rows-[minmax(0,1fr)_auto]" data-nav={navClosed ? 'closed' : 'open'}>
       {/* Frameless window drag region for the desktop app. */}
       {config.desktop && (
         <div
@@ -165,16 +182,21 @@ export function AppShell() {
           }}
         >
           <Sidebar />
+          <NavToggle />
+          <div ref={pullRef} className="pull-drop glass-pill" aria-hidden="true"><span /></div>
           <MobileTopBar />
           <main
             ref={scrollRef}
             id="scrollable-page"
+            data-nav={navClosed ? 'closed' : 'open'}
             className="absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain pl-(--web-navigation-width) will-change-[scroll-position] [contain:strict] [scrollbar-gutter:stable] data-tint:bg-(--page-tint) data-tint:transition-[background-color] data-tint:duration-300 data-tint:ease-in max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0"
           >
             <div ref={contentRef} className="min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)]">
               <Outlet />
             </div>
           </main>
+          <div ref={softRef} className="scroll-soft" data-edge="top" aria-hidden="true"><i /></div>
+          <div className="scroll-soft" data-edge="foot" aria-hidden="true"><i /></div>
           {/* Fade page tint out into the app background as it approaches and passes under the sidebar. */}
           <div
             className="pointer-events-none absolute inset-y-0 left-0 z-(--z-default) w-(--web-navigation-width) bg-[linear-gradient(90deg_in_oklab,var(--pageBG)_0%,var(--pageBG)_12%,color-mix(in_oklab,var(--pageBG)_99.0%,transparent)_17.5%,color-mix(in_oklab,var(--pageBG)_96.2%,transparent)_23.0%,color-mix(in_oklab,var(--pageBG)_91.6%,transparent)_28.5%,color-mix(in_oklab,var(--pageBG)_85.4%,transparent)_34.0%,color-mix(in_oklab,var(--pageBG)_77.8%,transparent)_39.5%,color-mix(in_oklab,var(--pageBG)_69.1%,transparent)_45.0%,color-mix(in_oklab,var(--pageBG)_59.8%,transparent)_50.5%,color-mix(in_oklab,var(--pageBG)_50.0%,transparent)_56.0%,color-mix(in_oklab,var(--pageBG)_40.2%,transparent)_61.5%,color-mix(in_oklab,var(--pageBG)_30.9%,transparent)_67.0%,color-mix(in_oklab,var(--pageBG)_22.2%,transparent)_72.5%,color-mix(in_oklab,var(--pageBG)_14.6%,transparent)_78.0%,color-mix(in_oklab,var(--pageBG)_8.4%,transparent)_83.5%,color-mix(in_oklab,var(--pageBG)_3.8%,transparent)_89.0%,color-mix(in_oklab,var(--pageBG)_1.0%,transparent)_94.5%,transparent_100%)] max-sm:hidden"

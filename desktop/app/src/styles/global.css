@@ -757,3 +757,161 @@
     inset 0 0 12px color-mix(in srgb, #fff 7%, transparent),
     0 10px 40px var(--glassMaterialShadowColor);
 }
+
+/* ---- The sidebar as a push drawer: it slides off to the left and the page springs into its room, or is pushed aside again. ---- */
+@property --web-navigation-width {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 260px;
+}
+:root {
+  --nav-spring: 0.5s linear(0, 0.21, 0.58 22%, 0.86 34%, 1.005 46%, 1.03 56%, 1.012 72%, 1);
+}
+.nav-moving .app-frame {
+  transition: --web-navigation-width var(--nav-spring);
+}
+.nav-toggle {
+  position: absolute;
+  top: 17px;
+  left: 214px;
+  z-index: calc(var(--z-web-chrome) + 1);
+  -webkit-app-region: no-drag;
+}
+@media (width >= 484px) {
+  .side-nav {
+    width: 260px;
+    transform-origin: 0 50%;
+  }
+  .nav-moving .side-nav {
+    transition: transform var(--nav-spring), opacity 0.28s ease, scale var(--nav-spring), visibility 0s;
+  }
+  .nav-moving .nav-toggle {
+    transition: left var(--nav-spring), top var(--nav-spring);
+  }
+  .app-frame[data-nav='closed'] {
+    --web-navigation-width: 0px;
+  }
+  .app-frame[data-nav='closed'] .side-nav {
+    transform: translateX(-104%);
+    scale: 0.94;
+    opacity: 0;
+    visibility: hidden;
+  }
+  .app-frame[data-nav='closed'] .nav-toggle {
+    left: 10px;
+  }
+  /* Pushed, the page draws back a touch and shows its round corners, then settles. */
+  .nav-moving .app-frame[data-nav='closed'] .side-nav {
+    transition: transform var(--nav-spring), opacity 0.28s ease, scale var(--nav-spring), visibility 0s 0.4s;
+  }
+  .nav-moving #scrollable-page[data-nav='open'] {
+    animation: page-pushed 0.5s ease-out;
+  }
+  .nav-moving #scrollable-page[data-nav='closed'] {
+    animation: page-back 0.5s ease-out;
+  }
+}
+@media (width < 484px) {
+  .nav-toggle {
+    display: none;
+  }
+}
+@keyframes page-pushed {
+  40% { scale: 0.985; border-radius: 26px; }
+}
+@keyframes page-back {
+  40% { scale: 0.985; border-radius: 26px; }
+}
+
+/* ---- Pull to refresh (shell/usePullRefresh.ts) ---- */
+.pull-drop {
+  position: absolute;
+  top: 16px;
+  left: calc(50% + var(--web-navigation-width) / 2);
+  z-index: calc(var(--z-web-chrome) - 1);
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -34px) scale(0.5);
+}
+.pull-drop > span {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: conic-gradient(var(--keyColor) calc(var(--pull, 0) * 330deg), var(--systemQuaternary) 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+}
+.pull-drop[data-busy] > span {
+  background: conic-gradient(var(--keyColor) 120deg, var(--systemQuaternary) 0);
+  animation: spin 0.8s linear infinite;
+}
+
+/* ---- Scroll motion: what leaves the page at the top, and arrives at the foot, changes in size, light, place and sharpness as it is scrolled. ---- */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    html:not([data-effects='light']) #scrollable-page :is([data-scroll-linked], section[aria-label]) {
+      animation: scroll-arrive linear both, scroll-leave linear both;
+      animation-timeline: view(), view();
+      animation-range: entry 0% entry min(100%, 220px), exit 0% exit 100%;
+    }
+    html:not([data-effects='light']) #scrollable-page [data-shelf-scroller] > li {
+      animation: shelf-in linear both, shelf-out linear both;
+      animation-timeline: view(inline), view(inline);
+      animation-range: entry 0% entry 100%, exit 0% exit 100%;
+    }
+    /* Each shelf fades and shrinks by itself, and goes out of focus in the strips at the page's edges (.scroll-soft). */
+    html:not([data-effects='light']) #scrollable-page section[aria-label] h2 {
+      animation: title-soften linear both;
+      animation-timeline: view();
+      animation-range: exit -40% exit 100%;
+    }
+    html:not([data-effects='light']) #scrollable-page [data-scroll-cover] {
+      animation: cover-leave linear both;
+      animation-timeline: view();
+      animation-range: exit -10% exit 100%;
+    }
+  }
+}
+@keyframes title-soften {
+  to { filter: blur(6px); }
+}
+@keyframes scroll-arrive {
+  from { opacity: 0.35; translate: 0 34px; scale: 0.965; }
+  to { opacity: 1; translate: none; scale: none; }
+}
+@keyframes scroll-leave {
+  to { opacity: 0.2; scale: 0.95; }
+}
+@keyframes shelf-in {
+  from { opacity: 0.3; scale: 0.86; }
+  to { opacity: 1; scale: none; }
+}
+@keyframes shelf-out {
+  to { opacity: 0.3; scale: 0.86; }
+}
+@keyframes cover-leave {
+  to { opacity: 0.25; translate: 0 26%; scale: 0.76; filter: blur(12px); }
+}
+/* What scrolls goes soft here, more and more towards the edge. One strip that stays put, in place of a blur on every shelf, which cost one frame in ten. */
+.scroll-soft {
+  position: absolute;
+  right: 14px;
+  left: var(--web-navigation-width);
+  z-index: 2;
+  height: 84px;
+  pointer-events: none;
+}
+.scroll-soft[data-edge='top'] { top: 0; opacity: var(--soft-top, 0); transition: opacity 0.2s; }
+.scroll-soft[data-edge='foot'] { bottom: 0; rotate: 180deg; }
+.scroll-soft > i { position: absolute; inset: 0; }
+.scroll-soft > i { backdrop-filter: blur(4px); mask-image: linear-gradient(#000 22%, transparent 92%); }
+[data-effects='light'] .scroll-soft { display: none; }
+
+.row-dragging,
+.row-dragging * {
+  cursor: grabbing !important;
+}

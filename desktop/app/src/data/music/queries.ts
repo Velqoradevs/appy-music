@@ -66,7 +66,7 @@ export const homeQuery = () =>
     staleTime: STALE,
   });
 
-interface PlaylistChunk {
+export interface PlaylistChunk {
   header: PlaylistPage | null;
   tracks: Track[];
   next: (() => Promise<Paged<Track[]>>) | null;
@@ -132,6 +132,13 @@ export function useHome() {
 export function usePlaylist(id: string) {
   const { ready } = useYouTubeReady();
   return useInfiniteQuery({ ...playlistQuery(id), enabled: ready });
+}
+
+/** The same pages with their songs in the order of [tracks]. */
+export function reorderChunks<P>(data: InfiniteData<PlaylistChunk, P> | undefined, tracks: Track[]): InfiniteData<PlaylistChunk, P> | undefined {
+  if (!data || data.pages.reduce((n, page) => n + page.tracks.length, 0) !== tracks.length) return data;
+  let at = 0;
+  return { ...data, pages: data.pages.map((page) => ({ ...page, tracks: tracks.slice(at, (at += page.tracks.length)) })) };
 }
 
 export function playlistCachedTracks(id: string): Track[] {

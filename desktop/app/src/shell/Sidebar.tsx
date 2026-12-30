@@ -1,4 +1,4 @@
-import { ArrowUpRight, CircleArrowDown, Link2, ListMusic, Settings } from 'lucide-react';
+import { PanelLeft, ArrowUpRight, CircleArrowDown, Link2, ListMusic, Settings } from 'lucide-react';
 import type { CSSProperties, MouseEvent } from 'react';
 import { MdOutlineExtension } from 'react-icons/md';
 import { useLocation, useNavigate } from 'react-router';
@@ -261,6 +261,18 @@ function SpotifyNav({ onNavigate }: { onNavigate: () => void }) {
  */
 const MAC_TRAFFIC_LIGHTS = desktop?.platform === 'darwin';
 
+/** Tucks the sidebar away, or pushes the page aside for it again (Ctrl+B). */
+export function NavToggle() {
+  const closed = useUi((s) => s.navClosed);
+  const toggle = useUi((s) => s.toggleNav);
+  const name = closed ? 'Show the sidebar' : 'Hide the sidebar';
+  return (
+    <button className="nav-toggle grid size-8 place-items-center rounded-full text-secondary hover:bg-quinary hover:text-primary" aria-label={name} aria-expanded={!closed} title={`${name} (Ctrl+B)`} onClick={toggle}>
+      <PanelLeft size={17} strokeWidth={1.9} />
+    </button>
+  );
+}
+
 /** The left glass sidebar (report §1). */
 export function Sidebar() {
   const location = useLocation();
@@ -279,7 +291,7 @@ export function Sidebar() {
     <>
       {/* Below 484px the sidebar is a drawer opened from the top bar's menu button. */}
       <nav
-        className="glass-pill absolute inset-y-0 left-0 z-(--z-web-chrome) flex w-(--web-navigation-width) flex-col overflow-hidden rounded-none shadow-none! [contain:layout_style] after:shadow-[inset_-1px_0_0_var(--glassMaterialInnerStroke)]! max-sm:w-[min(280px,100vw)] max-sm:-translate-x-full max-sm:transition-transform max-sm:duration-(--duration-panel) max-sm:ease-panel max-sm:will-change-transform max-sm:data-[open=true]:translate-none"
+        className="side-nav glass-pill absolute inset-y-0 left-0 z-(--z-web-chrome) flex w-(--web-navigation-width) flex-col overflow-hidden rounded-none shadow-none! [contain:layout_style] after:shadow-[inset_-1px_0_0_var(--glassMaterialInnerStroke)]! max-sm:w-[min(280px,100vw)] max-sm:-translate-x-full max-sm:transition-transform max-sm:duration-(--duration-panel) max-sm:ease-panel max-sm:will-change-transform max-sm:data-[open=true]:translate-none"
         data-open={drawerOpen}
         aria-label="Main"
       >

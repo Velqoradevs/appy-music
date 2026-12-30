@@ -56,6 +56,10 @@ export function useKeyboardShortcuts() {
         event.preventDefault();
         return focusSearch(navigate);
       }
+      if (command && key === 'b') {
+        event.preventDefault();
+        return useUi.getState().toggleNav();
+      }
       if (typing(event.target)) return;
 
       if ((event.key === ' ' || event.code === 'Space') && !command && !event.shiftKey) {

@@ -7,53 +7,40 @@ import { Artwork } from '@/components/music/Artwork';
 import { formatDuration } from '@/components/music/links';
 import { autoplaySectionStart, upcomingUserQueueIndices, type QueueEntry } from '@/playback/queue/timeline';
 import { useTurnOnAutomix } from '@/shell/AutomixWarning';
+import { useRowDrag } from '@/lib/rowDrag';
 import { CROSSFADE_CHOICES, usePlayer } from '@/state/player';
 
-// Circular buttons matching FullScreenPlayer's ╬ô├┐├Ñ and ╬ô├»┬╗ circles (key colour when AutoPlay is on).
+// Circular buttons matching FullScreenPlayer's ☆ and ⋯ circles (key colour when AutoPlay is on).
 const circleButton =
   'grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary transition-colors duration-100 hover:bg-quaternary aria-pressed:text-key';
 const list = 'flex flex-col';
+const ROW_HEIGHT = 55;
 
-/** A row: 55px, [art] 40px [title] 1fr [right] 40px, gap 12px, radius 6px; a key-colour line where a drag would drop. */
+/** A row: 55px, [art] 40px [title] 1fr [right] 40px, gap 12px, radius 6px; picked up anywhere and put down elsewhere. */
 function Row({
   entry,
   at,
-  onDragStart,
-  onDropAt,
+  onPick,
+  style,
   dragging,
 }: {
   entry: QueueEntry;
   at: number;
-  onDragStart: (at: number) => void;
-  onDropAt: (at: number) => void;
+  onPick: (at: number, event: React.PointerEvent<HTMLElement>) => void;
+  style: React.CSSProperties | undefined;
+  /** Some row is in hand. */
   dragging: boolean;
 }) {
   const { jumpTo, removeAt, playNext } = usePlayer.getState();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [over, setOver] = useState(false);
   const close = useCallback(() => setAnchor(null), []);
   const { track } = entry;
 
   return (
     <li
-      className="group/row relative grid h-[55px] grid-cols-[auto_minmax(0,1fr)_40px] items-center gap-x-3 rounded-row px-2.5 [contain:layout_style] [content-visibility:auto] [contain-intrinsic-size:auto_55px] hover:bg-quinary data-dragging:opacity-40 data-over:before:absolute data-over:before:inset-x-2.5 data-over:before:-top-px data-over:before:border-t-2 data-over:before:border-t-key"
-      data-over={over || undefined}
-      data-dragging={dragging || undefined}
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.effectAllowed = 'move';
-        onDragStart(at);
-      }}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        onDropAt(at);
-      }}
+      className="group/row relative grid h-[55px] grid-cols-[auto_minmax(0,1fr)_40px] items-center gap-x-3 rounded-row px-2.5 [contain:layout_style] touch-pan-y select-none hover:bg-quinary"
+      style={{ ...(dragging ? null : { contentVisibility: 'auto', containIntrinsicSize: 'auto 55px' }), ...style }}
+      onPointerDown={(e) => onPick(at, e)}
       onDoubleClick={() => jumpTo(at)}
     >
       <div className={`relative h-10 ${track.video ? 'w-[71px]' : 'w-10'}`}>
@@ -63,7 +50,7 @@ function Row({
           aspect={track.video ? 16 / 9 : 1}
           radius="var(--radius-artwork-small)"
         />
-        {/* The Γ£ò over the artwork's top-left, on hover. */}
+        {/* The ✕ over the artwork's top-left, on hover. */}
         <button
           className="absolute -top-1.5 -left-1.5 hidden size-[22px] place-items-center rounded-full bg-thick-material text-primary shadow-[0_1px_3px_#0004] [backdrop-filter:blur(10px)] group-hover/row:grid"
           aria-label={`Remove ${track.title}`}
@@ -265,7 +252,7 @@ function PillScrollArea({ children }: { children: ReactNode }) {
       onPointerLeave={() => setNearScroll(false)}
     >
       <div
-        ref={scrollerRef}
+        data-row-scroller ref={scrollerRef}
         data-fs-queue-scroll
         className="h-full overflow-y-auto overscroll-contain px-2.5 pb-[120px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
@@ -298,7 +285,7 @@ function PillScrollArea({ children }: { children: ReactNode }) {
 function QueueScrollContainer({ sidePanel, children }: { sidePanel: boolean; children: ReactNode }) {
   if (sidePanel) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-[120px] [scrollbar-width:thin]">
+      <div data-row-scroller className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-[120px] [scrollbar-width:thin]">
         {children}
       </div>
     );
@@ -323,7 +310,7 @@ export function UpNext({ sidePanel = false }: { sidePanel?: boolean }) {
   const { clearUpNext, setAutoplay, setCrossfade, move } = usePlayer.getState();
   const automixWarning = useTurnOnAutomix();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const drag = useRowDrag({ height: ROW_HEIGHT, first: index + 1, last: queue.length - 1, onMove: move });
   const close = useCallback(() => setAnchor(null), []);
 
   const tiers = queue.map((e) => e.tier);
@@ -340,12 +327,9 @@ export function UpNext({ sidePanel = false }: { sidePanel?: boolean }) {
         key={entry.entryId}
         entry={entry}
         at={at}
-        dragging={dragFrom === at}
-        onDragStart={setDragFrom}
-        onDropAt={(to) => {
-          if (dragFrom !== null) move(dragFrom, to);
-          setDragFrom(null);
-        }}
+        dragging={drag.dragging}
+        style={drag.styleOf(at)}
+        onPick={drag.start}
       />
     ));
 
@@ -411,7 +395,7 @@ export function UpNext({ sidePanel = false }: { sidePanel?: boolean }) {
               <h4 className="mx-2.5 mt-[18px] mb-0.5 flex items-center gap-1.5 type-callout-emphasized">
                 <InfinityIcon size={14} strokeWidth={2.4} /> AutoPlay
               </h4>
-              <p className="mx-2.5 mb-2 type-callout text-secondary">Similar music, from YouTube MusicΓÇÖs radio.</p>
+              <p className="mx-2.5 mb-2 type-callout text-secondary">Similar music, from YouTube Music’s radio.</p>
               <ol className={list}>{rows(afterAutoplay)}</ol>
             </>
           )}

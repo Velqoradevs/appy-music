@@ -12,12 +12,15 @@ import { PrefetchLink } from '@/components/PrefetchLink';
 import { Artwork } from '@/components/music/Artwork';
 import { CategoryTiles } from '@/components/music/CategoryTiles';
 import { hrefFor } from '@/components/music/links';
-import { playTrack, toTrack } from '@/components/music/play';
+import { playList, playTrack, shuffleList, toTrack } from '@/components/music/play';
+import { detailButton } from '@/components/music/DetailHeader';
+import { bestArtist } from '@/data/music/bestArtist';
+import { Radio, Shuffle } from 'lucide-react';
 import { SearchField } from '@/components/music/SearchField';
 import { Shelves } from '@/components/music/ShelfView';
 import { TrackMenu } from '@/components/music/TrackMenu';
 import { EmptyState, LoadError, NeedsExtension } from '@/components/music/States';
-import { useCategories, useSearch, useYouTubeReady } from '@/data/music/queries';
+import { useArtist, useCategories, useSearch, useSuggestions, useYouTubeReady } from '@/data/music/queries';
 import type { MusicItem, SearchResults, Shelf } from '@/data/music/types';
 import { isMusicItemCurrent, isTrackRowCurrent } from '@/components/music/nowPlayingMatch';
 import { PlayingIndicator } from '@/components/music/PlayingIndicator';
@@ -120,6 +123,48 @@ function TopResult({ item }: { item: MusicItem }) {
   );
 }
 
+/** The artist a search is about, as YouTube Music itself opens with: who they are, their songs shuffled or mixed, and the best of them. */
+function ArtistCard({ item }: { item: MusicItem }) {
+  const artist = useArtist(item.id);
+  const [mixing, setMixing] = useState(false);
+  const songs = artist.data?.topSongs ?? [];
+  const href = hrefFor(item);
+  const context = { source: { title: item.title, type: 'artist' as const, id: item.id } };
+  const audience = artist.data?.audience ?? (item.subtitle.replace(/^Artist\s*[•·]\s*/i, '') || 'Artist');
+  async function mix() {
+    if (mixing || !songs[0]) return;
+    setMixing(true);
+    try {
+      await usePlayer.getState().startRadio(songs[Math.floor(Math.random() * Math.min(5, songs.length))]!);
+    } catch {
+      playList(songs, 0, context);
+    } finally {
+      setMixing(false);
+    }
+  }
+  return (
+    <section aria-label="Artist" className="mx-(--body-gutter) mt-2 mb-7 grid grid-cols-[minmax(260px,0.8fr)_minmax(0,1.2fr)] items-center gap-x-7 rounded-[22px] bg-quinary p-5 max-lg:grid-cols-1 max-lg:gap-y-4">
+      <div className="flex min-w-0 flex-col gap-4">
+        <PrefetchLink to={href!} className="group/name flex min-w-0 items-center gap-4">
+          <span className="w-[92px] flex-none"><Artwork src={item.thumbnail} displayWidth={92} aspect={1} radius="50%" /></span>
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="line-clamp-2 type-title-1-emphasized group-hover/name:underline">{item.title}</span>
+            <span className="truncate type-callout text-secondary">{audience}</span>
+          </span>
+        </PrefetchLink>
+        <div className="flex gap-2.5">
+          <button className={`${detailButton.pill} flex-1`} disabled={!songs.length} onClick={() => shuffleList(songs, context)}><Shuffle size={16} strokeWidth={2.4} /> Shuffle</button>
+          <button className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-pill bg-quaternary px-3 type-title-3-emphasized disabled:opacity-40 enabled:hover:brightness-110" disabled={!songs.length || mixing} onClick={() => void mix()}><Radio size={16} strokeWidth={2.2} /> {mixing ? 'Starting…' : 'Mix'}</button>
+        </div>
+      </div>
+      <div className="[&>div]:mx-0">
+        {songs.length ? <TrackList tracks={songs.slice(0, 3)} variant="album" source={context.source} onPlayTrack={(_, i) => playList(songs, i, context)} />
+          : artist.isError ? null : <SkeletonBlock height={138} radius="12px" />}
+      </div>
+    </section>
+  );
+}
+
 function ResultsSkeleton() {
   return (
     <div aria-busy="true">
@@ -145,6 +190,7 @@ function ResultsSkeleton() {
 
 function Results({ query }: { query: string }) {
   const search = useSearch(query);
+  const suggested = useSuggestions(query);
   const extra = useQuery({queryKey:['saavn',query],queryFn:()=>desktop?.links?.search?.(query) ?? Promise.resolve([]),
     enabled: !!desktop?.links?.search && query.length > 1, staleTime: 300000});
   const addons = useAddons(s => s.sources);
@@ -174,6 +220,7 @@ function Results({ query }: { query: string }) {
   if (search.isError && !extra.data?.length && !extra.isFetching && !extraTracks.data?.length && !extraTracks.isFetching) return <LoadError error={search.error} onRetry={() => void search.refetch()} />;
   if (!search.data && !extra.data?.length && !extraTracks.data?.length && !search.isError) return <ResultsSkeleton />;
   const all = tab === 'All';
+  const artist = all ? bestArtist(query, search.data, suggested.data?.items) : null;
   const seen = new Set<string>();
   const clean = (s:string) => s.toLowerCase().replace(/official (music )?(audio|video)|lyrics?| - topic/g,'').replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').trim();
   const unique = (title:string,artist:string) => {
@@ -186,7 +233,7 @@ function Results({ query }: { query: string }) {
   };
   const keep = (item:MusicItem) => item.kind !== 'video' && (item.kind !== 'song' || unique(item.title,item.artists[0]?.name ?? ''));
   const source = search.data;
-  const results = {top: all ? source?.top.filter(keep) ?? [] : []};
+  const results = {top: all ? source?.top.filter((item) => item.id !== artist?.id).filter(keep) ?? [] : []};
   const shelves = source ? shelvesFor({...source, songs:source.songs.filter(keep)})
     .filter(s => s.title === 'Videos' ? !only && tab === 'Videos' : all || tab === s.title) : [];
   const rank = (row: { audioQuality: string; format: string; isHiRes: boolean; isDolbyAtmos: boolean }) =>
@@ -199,10 +246,11 @@ function Results({ query }: { query: string }) {
     <>
       <div className="mx-(--body-gutter) flex flex-wrap gap-2 py-3">
         {['All','Songs','Playlists','Albums','Artists',...(only ? [] : ['Videos'])].map(label =>
-          <button key={label} aria-pressed={tab === label} className="rounded-full px-4 py-2 bg-quaternary aria-pressed:bg-accent aria-pressed:text-white" onClick={()=>setTab(label)}>{label}</button>)}
+          <button key={label} aria-pressed={tab === label} className="rounded-full px-4 py-2 bg-quaternary aria-pressed:bg-key aria-pressed:text-white" onClick={()=>setTab(label)}>{label}</button>)}
         <label className="ml-auto flex items-center gap-2"><input type="checkbox" checked={only} onChange={e=>usePlayer.getState().setPreferMusicOnly(e.target.checked)}/>Music only</label>
       </div>
-      {!results.top.length && !shelves.length && !catalogue.length && !addonRows.length && !extraTracks.isFetching && !extra.isFetching && <EmptyState title="No Results" detail="Try another category or search."/>}
+      {artist && <ArtistCard key={artist.id} item={artist} />}
+      {!artist && !results.top.length && !shelves.length && !catalogue.length && !addonRows.length && !extraTracks.isFetching && !extra.isFetching && <EmptyState title="No Results" detail="Try another category or search."/>}
       {results.top.length > 0 && (
         <section aria-label="Top Results">
           <h2 className={sectionTitle}>Top Results</h2>

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { PauseIcon, PlayIcon } from '@/components/icons/Transport';
 import type { ArtistRef, Track } from '@/data/music/types';
+import { useRowDrag } from '@/lib/rowDrag';
 import { usePlayer } from '@/state/player';
 import { Artwork } from './Artwork';
 import { ExplicitBadge } from './ExplicitBadge';
@@ -31,6 +32,8 @@ interface TrackListProps {
   source?: ListContext['source'];
   /** Optional override when playing a filtered subset while queueing from the full list. */
   onPlayTrack?: (track: Track, index: number) => void;
+  /** The list can be put in another order by dragging its rows. */
+  onMove?: (from: number, to: number) => void;
 }
 
 /* Track lists (report §3 album rows, §14 playlist rows). */
@@ -227,7 +230,9 @@ function Header() {
  * hover fill, the number (or artwork) turning into a play button. Long lists
  * are virtualized against the page's scroll container (prompt §3).
  */
-export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, onNearEnd, source, onPlayTrack }: TrackListProps) {
+export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, onNearEnd, source, onPlayTrack, onMove }: TrackListProps) {
+  const drag = useRowDrag({ height: ROW_HEIGHT[variant], first: 0, last: tracks.length - 1, onMove: onMove ?? (() => {}) });
+  const pick = (at: number) => (onMove ? (e: React.PointerEvent<HTMLElement>) => drag.start(at, e) : undefined);
   const playRow = (i: number) => {
     const track = tracks[i]!;
     if (onPlayTrack) return onPlayTrack(track, i);
@@ -272,9 +277,11 @@ export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, o
                   top: 0,
                   left: 0,
                   right: 0,
+                  zIndex: drag.styleOf(item.index)?.zIndex,
                   transform: `translate3d(0, ${item.start - virtualizer.options.scrollMargin}px, 0)`,
                 }}
               >
+                <div className={onMove ? 'touch-pan-y select-none rounded-[12px]' : undefined} style={drag.styleOf(item.index)} onPointerDown={pick(item.index)}>
                 <Row
                   track={tracks[item.index]!}
                   variant={variant}
@@ -284,13 +291,14 @@ export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, o
                   source={source}
                   onPlayRow={() => playRow(item.index)}
                 />
+                </div>
               </div>
             ))}
           </div>
         ) : (
           tracks.map((track, i) => (
+            <div key={`${track.videoId}-${i}`} className={onMove ? 'touch-pan-y select-none rounded-[12px]' : undefined} style={drag.styleOf(i)} onPointerDown={pick(i)}>
             <Row
-              key={`${track.videoId}-${i}`}
               track={track}
               variant={variant}
               position={i + 1}
@@ -299,6 +307,7 @@ export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, o
               source={source}
               onPlayRow={() => playRow(i)}
             />
+            </div>
           ))
         )}
       </div>

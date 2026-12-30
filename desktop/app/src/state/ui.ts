@@ -25,6 +25,9 @@ interface UiState {
   finishCloseFullScreen: () => void;
   /** The sidebar as a drawer, below 484px where it's otherwise hidden. */
   drawerOpen: boolean;
+  /** The sidebar is tucked away and the page has its room. */
+  navClosed: boolean;
+  toggleNav: () => void;
   setDrawerOpen: (open: boolean) => void;
   /** The extension install banner, dismissed for this tab only. */
   installBannerDismissed: boolean;
@@ -118,6 +121,15 @@ export const useUi = create<UiState>()((set) => ({
   finishCloseFullScreen: () =>
     set((s) => (s.fullScreenPhase === 'closing' ? { fullScreenPhase: 'closed', fullScreen: false } : s)),
   drawerOpen: false,
+  navClosed: localStorage.getItem('appy:nav-closed') === '1',
+  toggleNav: () =>
+    set((s) => {
+      localStorage.setItem('appy:nav-closed', s.navClosed ? '0' : '1');
+      // The spring belongs to a press of the button, not to the page being laid out.
+      document.documentElement.classList.add('nav-moving');
+      setTimeout(() => document.documentElement.classList.remove('nav-moving'), 650);
+      return { navClosed: !s.navClosed };
+    }),
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
   installBannerDismissed: sessionStorage.getItem(BANNER_KEY) === '1',
   dismissInstallBanner: () => {

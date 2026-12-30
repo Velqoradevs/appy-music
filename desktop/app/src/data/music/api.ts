@@ -2,7 +2,7 @@ import type { YTMusic, YTNodes } from 'youtubei.js/web';
 import type { Candidate } from '@/playback/queue/builder';
 import { getInnertube, getMusicClient, getSignedInnertube } from '@/playback/youtube/innertube';
 import { isExactArtistMatch, normalizedArtistName } from '@/lib/artistCredits';
-import { best, queries, type MatchTarget } from '@/data/match/trackMatcher';
+import { best, queries, searchableTitle, sharesArtist, type MatchTarget } from '@/data/match/trackMatcher';
 import { LIBRARY_SECTIONS, LIKED_MUSIC_PLAYLIST, type LibrarySection } from './library';
 import {
   mapAlbum,
@@ -276,6 +276,19 @@ export async function removeFromPlaylist(playlistId: string, videoId: string, se
   });
 }
 
+/** Puts one entry of an editable playlist in front of another, or last where there is no other. */
+export async function moveInPlaylist(playlistId: string, setVideoId: string, before: string | null): Promise<void> {
+  const yt = await getSignedInnertube();
+  const response = await yt.actions.execute('/browse/edit_playlist', {
+    playlistId: playlistId.replace(/^VL/, ''),
+    actions: [{ action: 'ACTION_MOVE_VIDEO_BEFORE', setVideoId, ...(before && { movedSetVideoIdSuccessor: before }) }],
+    client: 'YTMUSIC',
+  });
+  // It refuses with a cheerful 200, so the words count as well.
+  const status = (response.data as { status?: string })?.status;
+  if (status && status !== 'STATUS_SUCCEEDED') throw new Error('YouTube Music did not move the song');
+}
+
 /** Removes a row from the account's listening history (its menu's feedback token). */
 export async function removeFromHistory(feedbackToken: string): Promise<void> {
   const yt = await getSignedInnertube();
@@ -448,70 +461,43 @@ export async function fetchTrackLinks(videoId: string): Promise<Track | null> {
 /**
  * The catalogue (audio) cut of a music video, if one can be found: first the
  * version YouTube Music pairs with it (the Song/Video switch), then a search
- * fallback for videos YouTube offers no pair for. Returns null when nothing
- * credible turns up, so the video plays as itself.
+ * for the same title by the same artist. Null means it plays as itself, which
+ * is the answer to every doubt: the row stays on screen as it was picked, so a
+ * wrong stand-in is one song shown and another one heard.
  */
 export async function fetchAudioVersion(videoId: string): Promise<Track | null> {
   const yt = await getMusicClient();
-
-  // 1. The paired version (YouTube's own Song/Video switch).
+  const rowOf = (contents: unknown) => (contents as Raw[]).find((raw) => panelCuts(raw).some((cut) => cut.video_id === videoId));
+  let row: Raw | undefined;
   try {
-    const panel = await yt.music.getUpNext(videoId, true);
-    const row = (panel.contents as unknown as Raw[]).find((raw) => panelCuts(raw).some((cut) => cut.video_id === videoId));
-    const cut = row ? panelCandidate(row, false) : null;
-    if (cut && cut.track.videoId !== videoId && !cut.isVideo) return cut.track;
+    row = rowOf((await yt.music.getUpNext(videoId, true)).contents);
+    row ??= rowOf((await yt.music.getUpNext(videoId, false)).contents);
   } catch {
-    // Fall through to the search.
+    return null;
   }
+  const own = row && panelCuts(row).find((cut) => cut.video_id === videoId);
+  // Unknown, or already the song: there is nothing to stand in for.
+  if (!row || !own || !isMusicVideo(own)) return null;
 
-  // 2. Search fallback: ask YouTube Music for songs matching this recording.
-  // The video's own metadata is the query; every candidate is audio-only
-  // (searchSongs filters to type 'song').
+  const paired = panelCandidate(row, false);
+  if (paired && paired.track.videoId !== videoId && !paired.isVideo) return paired.track;
+
+  const seed = panelCandidate(row, true)?.track;
+  const artist = seed?.artists.map((a) => a.name).join(', ') ?? '';
+  if (!seed?.title || !artist) return null;
+  const target: MatchTarget = { title: seed.title, artist, durationSec: seed.durationSec, album: seed.album?.name ?? null, isVideo: true };
+  const named = searchableTitle(seed.title, artist);
   try {
-    // Recover the video's metadata from its watch-queue entry (automix off,
-    // which still names the title and artists).
-    const panel = await yt.music.getUpNext(videoId, false);
-    const row = (panel.contents as unknown as Raw[]).find((raw) => panelCuts(raw).some((cut) => cut.video_id === videoId));
-    const videoTrack = row ? panelCandidate(row, true)?.track : null;
-    const seed: Track = videoTrack ?? {
-      videoId,
-      title: '',
-      artists: [],
-      album: null,
-      durationSec: null,
-      explicit: false,
-      thumbnail: null,
-      index: null,
-      plays: null,
-    };
-    if (!seed.title) return null;
-
-    const target: MatchTarget = {
-      title: seed.title,
-      artist: seed.artists.map((a) => a.name).join(', '),
-      durationSec: seed.durationSec,
-      album: seed.album?.name ?? null,
-      isVideo: true,
-    };
-    const queriesList = queries(target);
-    for (const q of queriesList) {
-      const candidates = await searchSongs(q);
-      const candObjs = candidates.map((t) => ({
-        title: t.title,
-        artist: t.artists.map((a) => a.name).join(', '),
-        durationSec: t.durationSec,
-        album: t.album?.name ?? null,
-        explicit: t.explicit,
-      }));
-      const match = best(candObjs, target);
-      if (match) {
-        const idx = candObjs.indexOf(match);
-        const found = idx >= 0 ? candidates[idx] : undefined;
-        if (found && found.videoId !== videoId) return found;
-      }
+    for (const q of queries(target)) {
+      const same = (await searchSongs(q))
+        .map((track) => ({ track, title: track.title, artist: track.artists.map((a) => a.name).join(', '), durationSec: track.durationSec, album: track.album?.name ?? null, explicit: track.explicit }))
+        // The matcher forgives a longer title around the same words, and that is often another song.
+        .filter((c) => c.track.videoId !== videoId && sharesArtist(artist, c.artist) && searchableTitle(c.title, c.artist) === named);
+      const match = best(same, target);
+      if (match) return match.track;
     }
   } catch {
-    // Give up: the video plays as itself.
+    // The video plays as itself.
   }
   return null;
 }

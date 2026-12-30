@@ -118,7 +118,7 @@ export function ShelfScroller({
 
   return (
     <div className="group/shelf relative">
-      <ul ref={ref} className={`${shelfList} ${shelfKinds[kind]} ${className}`} onScroll={onScroll}>
+      <ul ref={ref} data-shelf-scroller className={`${shelfList} ${shelfKinds[kind]} ${className}`} onScroll={onScroll}>
         {children}
       </ul>
       <ShelfArrows edges={edges} page={page} />

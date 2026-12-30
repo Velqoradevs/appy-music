@@ -1,12 +1,17 @@
 import { AccountPlaylist } from '@/components/music/AccountPlaylist';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { InfiniteData } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { AlbumActions, playlistShareUrl, useTrackListControls } from '@/components/music/AlbumActions';
 import { DetailHeader } from '@/components/music/DetailHeader';
 import { playList, shuffleList } from '@/components/music/play';
 import { LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
-import { drainPlaylist, usePlaylist, useYouTubeReady } from '@/data/music/queries';
+import { drainPlaylist, playlistQuery, reorderChunks, usePlaylist, useYouTubeReady, type PlaylistChunk } from '@/data/music/queries';
+import { moveInPlaylist } from '@/data/music/api';
+import type { Track } from '@/data/music/types';
+import { queryClient } from '@/lib/queryClient';
+import { toast } from '@/state/toast';
 import { useArtworkColor } from '@/lib/artworkColor';
 import { usePageTint } from '@/lib/usePageTint';
 import { PlaylistSkeleton } from '@/skeletons/PageSkeletons';
@@ -36,6 +41,24 @@ export default function PlaylistPage() {
       active = false;
     };
   }, [id, playlist.data?.pages.length, hasNextPage, isFetchNextPageError]);
+
+  // The order a drag has just made, shown at once while YouTube Music takes it in.
+  const [moved, setMoved] = useState<Track[] | null>(null);
+  useEffect(() => setMoved(null), [tracks]);
+  const sortable = !controls.normalizedQuery && controls.sortOrder === 'default' && !hasNextPage && tracks.length > 1 && tracks.every((t) => t.removal);
+  const onMove = async (from: number, to: number) => {
+    const next = [...(moved ?? tracks)];
+    const [song] = next.splice(from, 1);
+    next.splice(to, 0, song!);
+    setMoved(next);
+    try {
+      await moveInPlaylist(id, song!.removal!.setVideoId, next[to + 1]?.removal?.setVideoId ?? null);
+      queryClient.setQueryData<InfiniteData<PlaylistChunk, never>>(playlistQuery(id).queryKey as unknown as string[], (old) => reorderChunks(old, next));
+    } catch {
+      setMoved(null);
+      toast('YouTube Music did not save the new order. Only the playlist’s owner can change it.');
+    }
+  };
 
   if (missing) return <NeedsExtension />;
   if (playlist.isError && !playlist.data) return <LoadError error={playlist.error} onRetry={() => void playlist.refetch()} />;
@@ -73,7 +96,8 @@ export default function PlaylistPage() {
       />
       {controls.visibleTracks.length > 0 || !controls.normalizedQuery ? (
         <TrackList
-          tracks={controls.visibleTracks}
+          tracks={sortable && moved ? moved : controls.visibleTracks}
+          onMove={sortable ? (from, to) => void onMove(from, to) : undefined}
           variant="playlist"
           onNearEnd={onNearEnd}
           source={context.source}

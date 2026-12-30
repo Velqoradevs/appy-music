@@ -782,6 +782,9 @@ function musicOnlyCut(videoId: string): Promise<Track | null> {
   ]).catch(() => null);
 }
 
+/** YouTube marks a song's row as not a video, and only songs belong to an album. */
+export const isStatedSong = (track: Track) => track.video === false || (track.video === undefined && !!track.album?.id?.startsWith('MPRE'));
+
 /**
  * Replaces queue[at] with its catalogue cut when it is a music video. A lookup
  * that finds nothing settles the row: it plays the video's own audio, without
@@ -796,10 +799,14 @@ function convertMusicOnly(at: number): Promise<void> {
   const entry = usePlayer.getState().queue[at];
   if (!entry) return Promise.resolve();
   if (musicOnlyAnswered.has(entry.track.videoId)) {
-    console.warn('[music-only] already answered', entry.track.videoId);
     return Promise.resolve();
   }
   const videoId = entry.track.videoId;
+  // The row says itself that it is the song: nothing to ask, and nothing to wait for before it starts.
+  if (isStatedSong(entry.track)) {
+    musicOnlyAnswered.add(videoId);
+    return Promise.resolve();
+  }
   const running = musicOnlyPending.get(videoId);
   if (running) return running;
   const run = (async () => {
