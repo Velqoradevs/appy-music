@@ -13,6 +13,14 @@ fun recording(title: String, artist: String): String {
 fun Song.recording() = recording(title, artist)
 fun LinkedTrack.recording() = recording(title, artist)
 
+/** What the listener's own sources and the other catalogue have for [query], beside YouTube Music's answer. Neither can fail the search. */
+suspend fun YouTubeMusic.beside(query: String, jio: Boolean, sources: Sources): Pair<List<Song>, List<LinkedTrack>> = supervisorScope {
+    val extra = async { if (jio) JioSaavn.search(query) else emptyList() }
+    val own = async { sources.search(query) }
+    suspend fun <T> List<T>.orNone(job: Deferred<List<T>>) = try { job.await() } catch (e: CancellationException) { currentCoroutineContext().ensureActive(); this } catch (_: Exception) { this }
+    emptyList<Song>().orNone(own) to emptyList<LinkedTrack>().orNone(extra)
+}
+
 suspend fun YouTubeMusic.combined(query: String, jio: Boolean, sources: Sources): Pair<List<Song>,List<LinkedTrack>> = supervisorScope {
     val extra = async { if (jio) runCatching { JioSaavn.search(query) }.getOrDefault(emptyList()) else emptyList() }
     val own = async {

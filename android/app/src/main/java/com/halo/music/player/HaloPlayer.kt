@@ -302,7 +302,7 @@ class HaloPlayer(
         fetching = scope.launch {
             val fetched = runCatching { youtube.fetch(item.song) }.onFailure {
                 if (it is kotlinx.coroutines.CancellationException) throw it
-                Log.w(TAG, "Track load failed: ${it.javaClass.simpleName}")
+                Log.w(TAG, "Track load failed: ${it.javaClass.simpleName} ${it.message?.take(140)}")
             }
             if (!kotlinx.coroutines.currentCoroutineContext().isActive || _now.value.item?.uid != item.uid) return@launch
             _loading.value = false

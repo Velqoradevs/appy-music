@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.halo.music.HaloApp
 import com.halo.music.online.Updates.State
-import com.kyant.shapes.RoundedRectangle
 
 /** Says that a newer version is out, fetches it and hands it to Android. Draws nothing while there is none. */
 @Composable
@@ -28,7 +27,7 @@ internal fun UpdateCard(modifier: Modifier = Modifier, asked: Boolean = false) {
     val context = LocalContext.current
     val update = when (val s = state) { is State.Found -> s.update; is State.Fetching -> s.update; is State.Ready -> s.update; is State.Failed -> s.update; else -> null }
     if (update == null && !(asked && state is State.Failed)) return
-    Column(modifier.fillMaxWidth().clip(RoundedRectangle(20.dp)).background(palette.card).padding(16.dp), Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxWidth().clip(Round(20.dp)).background(palette.card).padding(16.dp), Arrangement.spacedBy(10.dp)) {
         if (update != null) {
             Label("Appy Music ${update.version} is out", Type.Headline)
             update.notes.forEach { Label("•  $it", Type.Callout, palette.dim, lines = 2) }
@@ -39,7 +38,7 @@ internal fun UpdateCard(modifier: Modifier = Modifier, asked: Boolean = false) {
                 Pill("Download ${s.update.bytes shr 20} MB", null, Modifier.weight(if (asked) 1f else 1.7f), Color.White, palette.accent) { updates.fetch(s.update) }
             }
             is State.Fetching -> {
-                Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedRectangle(3.dp)).background(palette.line)) { Box(Modifier.fillMaxWidth(s.part).height(5.dp).background(palette.accent)) }
+                Box(Modifier.fillMaxWidth().height(5.dp).clip(Round(3.dp)).background(palette.line)) { Box(Modifier.fillMaxWidth(s.part).height(5.dp).background(palette.accent)) }
                 Pill("Stop  ·  ${(s.part * 100).toInt()}%", null, Modifier.fillMaxWidth(), palette.text) { updates.stop() }
             }
             is State.Ready -> {

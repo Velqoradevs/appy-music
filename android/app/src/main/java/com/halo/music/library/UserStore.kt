@@ -152,6 +152,8 @@ data class Settings(
     val dock: Int = 0,
     val reduceMotion: Boolean = false,
     val blurEdges: Boolean = true,
+    /** Titles, covers and rows change in size, light and sharpness as a page is scrolled. */
+    val scrollMotion: Boolean = true,
     val highRefresh: Boolean = true,
     /** The rate asked for while [highRefresh] is on, in Hz. 0 is the fastest the screen has. */
     val refreshRate: Int = 0,
@@ -223,7 +225,7 @@ data class Settings(
     val songsDescending: Boolean = false,
 ) {
     /** Every effect that costs a slow phone something is on. */
-    val allEffects get() = glassMode != 2 && blurEdges && !reduceMotion && movingBackdrop && beatPulse && mixAmbient && lyricMotion && lyricBlur && marquee && onlineCanvas && ambientMotion && !smallCovers
+    val allEffects get() = glassMode != 2 && blurEdges && scrollMotion && !reduceMotion && movingBackdrop && beatPulse && mixAmbient && lyricMotion && lyricBlur && marquee && onlineCanvas && ambientMotion && !smallCovers
 
     /** Nothing leaves the phone, and nothing is asked of the network. */
     val localOnly get() = !online
@@ -237,6 +239,7 @@ data class Settings(
         glass = if (glass.tilt) glass.copy(tilt = false) else glass,
         lyricBlur = false,
         blurEdges = false,
+        scrollMotion = scrollMotion && level < 3,
         movingBackdrop = movingBackdrop && level < 2,
         mixAmbient = mixAmbient && level < 2,
         beatPulse = beatPulse && level < 3,
@@ -253,13 +256,13 @@ data class Settings(
     fun withGlass(on: Boolean) = copy(glassMode = if (!on) 2 else if (glassMode == 2) 0 else glassMode, dock = if (on && (dock == 1 || dock == 3)) 0 else dock)
 
     fun withEffects(on: Boolean) = withGlass(on).copy(
-        blurEdges = on, reduceMotion = !on, movingBackdrop = on, beatPulse = on,
+        blurEdges = on, scrollMotion = on, reduceMotion = !on, movingBackdrop = on, beatPulse = on,
         mixAmbient = on, lyricMotion = on, lyricBlur = on, marquee = on, onlineCanvas = on, ambientMotion = on, smallCovers = !on,
     )
 
     /** The old Performance Mode as the single switches it stood for, so each one shows what it really does. */
     fun untangled() = if (!performance) this else copy(
-        performance = false, glassMode = glassMode.coerceAtLeast(1), blurEdges = false, reduceMotion = true, movingBackdrop = false, beatPulse = false, mixAmbient = false, lyricMotion = false, lyricBlur = false, ambientMotion = false,
+        performance = false, glassMode = glassMode.coerceAtLeast(1), blurEdges = false, scrollMotion = false, reduceMotion = true, movingBackdrop = false, beatPulse = false, mixAmbient = false, lyricMotion = false, lyricBlur = false, ambientMotion = false,
     )
 }
 
@@ -281,6 +284,8 @@ data class UserData(
     val canvases: Map<Long, String> = emptyMap(),
     val listenedMs: Long = 0,
     val online: List<Song> = emptyList(),
+    /** What was looked for before, latest first. */
+    val searches: List<String> = emptyList(),
 )
 
 /** Playlists, favourites, history and settings, in one small file on the device. */
@@ -359,6 +364,9 @@ class UserStore(context: Context, scope: CoroutineScope) {
 
     fun listened(ms: Long) = _data.update { it.copy(listenedMs = it.listenedMs + ms) }
 
+    fun searched(words: String) { val said = words.trim(); if (said.length > 1) _data.update { it.copy(searches = (listOf(said) + it.searches.filterNot { old -> old.equals(said, true) }).take(12)) } }
+    fun forgetSearch(words: String? = null) = _data.update { it.copy(searches = if (words == null) emptyList() else it.searches - words) }
+
     fun saveQueue(queue: SavedQueue) = _data.update { it.copy(queue = queue) }
 
     fun createPlaylist(name: String, songs: List<Long> = emptyList()): Long {
@@ -369,6 +377,8 @@ class UserStore(context: Context, scope: CoroutineScope) {
 
     fun addToPlaylist(playlist: Long, songs: List<Long>) = edit(playlist) { it.copy(songs = it.songs + (songs - it.songs.toSet())) }
     fun removeFromPlaylist(playlist: Long, song: Long) = edit(playlist) { it.copy(songs = it.songs - song) }
+    /** Puts the songs of a playlist in the order of [shown]. Songs that are missing from the phone just now keep their places. */
+    fun sortPlaylist(playlist: Long, shown: List<Long>) = edit(playlist) { it.copy(songs = com.halo.music.ui.resorted(it.songs, shown)) }
     fun deletePlaylist(playlist: Long) = _data.update {
         it.copy(playlists = it.playlists.filter { p -> p.id != playlist }, pins = it.pins - "playlist:$playlist")
     }

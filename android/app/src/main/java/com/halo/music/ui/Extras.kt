@@ -47,8 +47,6 @@ import com.halo.music.HaloApp
 import com.halo.music.library.Artwork
 import com.halo.music.library.Settings
 import com.halo.music.player.Equalizer
-import com.kyant.shapes.Capsule
-import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.delay
 
 /** Rises and fades in, a beat after the one before it. */
@@ -141,7 +139,7 @@ fun SoundPage(data: PageData) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(6.dp)) {
                         EqPresets.forEach { (name, bands) ->
                             val on = s.bands == bands
-                            Box(Modifier.weight(1f).height(32.dp).press { edit { it.copy(equalizer = true, bands = bands) } }.clip(Capsule()).background(if (on) palette.accent else palette.text.copy(alpha = 0.08f)), Alignment.Center) {
+                            Box(Modifier.weight(1f).height(32.dp).press { edit { it.copy(equalizer = true, bands = bands) } }.clip(androidx.compose.foundation.shape.CircleShape).background(if (on) palette.accent else palette.text.copy(alpha = 0.08f)), Alignment.Center) {
                                 Label(name, Type.Caption, if (on) Color.White else palette.text)
                             }
                         }

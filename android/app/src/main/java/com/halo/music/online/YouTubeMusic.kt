@@ -21,7 +21,6 @@ import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
-import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.io.File
 import java.io.IOException
@@ -45,12 +44,14 @@ class YouTubeMusic(private val context: Context) {
 
     private val started by lazy { NewPipe.init(Http, Localization("en", "US"), ContentCountry("US")) }
 
-    suspend fun search(query: String): List<Song> = withContext(Dispatchers.IO) {
-        started
+    /** A method this version of Android lacks comes as an Error, which nothing above expects and which would close the app. */
+    private inline fun <T> reading(block: () -> T): T = try { started; block() } catch (e: LinkageError) { throw IOException("YouTube cannot be read on this phone: ${e.message}", e) }
+
+    suspend fun search(query: String): List<Song> = withContext(Dispatchers.IO) { reading {
         val extractor = ServiceList.YouTube.getSearchExtractor(query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), "")
         extractor.fetchPage()
         songs(extractor.initialPage.items)
-    }
+    } }
 
     private fun songs(items: List<InfoItem>): List<Song> = items.filterIsInstance<StreamInfoItem>()
         .filter { it.duration in 30..1_200 }
@@ -61,8 +62,7 @@ class YouTubeMusic(private val context: Context) {
         }.distinctBy { it.id }
 
     /** A public playlist from its link, a page at a time. */
-    suspend fun playlist(url: String): LinkedList = withContext(Dispatchers.IO) {
-        started
+    suspend fun playlist(url: String): LinkedList = withContext(Dispatchers.IO) { reading {
         val info = try { PlaylistInfo.getInfo(ServiceList.YouTube, url) } catch (e: Exception) { throw IOException("That playlist is private, or the link is wrong", e) }
         val items = ArrayList<InfoItem>(info.relatedItems)
         var next = info.nextPage
@@ -73,7 +73,7 @@ class YouTubeMusic(private val context: Context) {
             next = more.nextPage
         }
         LinkedList("YouTube", info.name.removePrefix("Album - "), songs(items).map { LinkedTrack(it.title, it.artist, it.durationMs, it) }, cutShort = next != null)
-    }
+    } }
 
     /** A song that lives on YouTube. The same video always gets the same id. */
     fun online(id: String, title: String, artist: String, durationMs: Long, thumb: String?): Song {
@@ -85,14 +85,13 @@ class YouTubeMusic(private val context: Context) {
     fun isReady(song: Song) = song.remoteId == null || file(song).exists()
     fun isKept(song: Song) = song.remoteId != null && File(kept, Sources.fileName(song.remoteId)).exists()
 
-    suspend fun categories(query: String, videos: Boolean): Pair<List<Song>, List<Pair<String,String>>> = withContext(Dispatchers.IO) {
-        started
+    suspend fun categories(query: String, videos: Boolean): Pair<List<Song>, List<Pair<String,String>>> = withContext(Dispatchers.IO) { reading {
         val kind = if (videos) YoutubeSearchQueryHandlerFactory.MUSIC_VIDEOS else YoutubeSearchQueryHandlerFactory.MUSIC_PLAYLISTS
         val extractor = ServiceList.YouTube.getSearchExtractor(query, listOf(kind), "")
         extractor.fetchPage()
         val items = extractor.initialPage.items
         songs(items) to items.filterIsInstance<org.schabi.newpipe.extractor.playlist.PlaylistInfoItem>().map { it.name to it.url }.distinctBy { it.second }
-    }
+    } }
 
     suspend fun similar(song: Song, history: List<Song>): List<Song> = withContext(Dispatchers.IO) {
         started
@@ -150,7 +149,12 @@ class YouTubeMusic(private val context: Context) {
         val id = song.remoteId!!
         val app = HaloApp.get()
         val sources = app.sources
-        if (Sources.isSource(id)) return note(song, to.name, sources.download(id, quality, to))
+        if (Sources.isSource(id)) {
+            if (sources.knows(id)) return note(song, to.name, sources.download(id, quality, to))
+            // Kept from a source that is no longer there: the same song is looked for on YouTube Music.
+            val same = if (!app.store.data.value.settings.online) null else PlaylistLink.match(listOf(LinkedTrack(song.title, song.artist, song.durationMs)), ::search) { _, _, _ -> }.first().song?.remoteId?.takeUnless(Sources::isSource)
+            return save(song.copy(remoteId = same ?: throw IOException("Its source has been removed")), quality, to)
+        }
         if (quality != 0) for (better in sources.matches(song).take(3)) {
             try {
                 return note(song, to.name, sources.download(better.remoteId!!, 3, to, losslessOnly = true))
@@ -161,13 +165,21 @@ class YouTubeMusic(private val context: Context) {
         }
         val part = File(to.path + ".part")
         try {
-            val stream = fetchAudio(
-                resolve = { ask(id, quality) },
-                extract = { extractAudio(id, quality) },
-                transfer = { download(it, part) },
-            )
+            val signedIn = app.google.session.value != null
+            var byOwn = false
+            val own = AudioRoute(if (signedIn) 1 else 2, refused = { decoder.stale(); if (signedIn) ownRefused() }) { byOwn = true; ask(id, quality) }
+            val open = AudioRoute(TRIES) { byOwn = false; extractAudio(id, quality) }
+            // Without a sign-in YouTube Music gives out addresses and then refuses nearly all of them, so there it is asked last.
+            val ownFirst = signedIn && android.os.SystemClock.elapsedRealtime() >= ownRestsUntil
+            var last: AudioAddress? = null
+            val stream = fetchAudio(if (ownFirst) listOf(own, open) else listOf(open, own)) { address ->
+                val goOn = address.continues(last)
+                last = address
+                download(address, part, goOn)
+                if (byOwn) ownFailures = 0
+            }
             if (!part.renameTo(to)) throw IOException("Could not save $id")
-            rates.edit().putInt(id, stream.kbps).apply()
+            rates.edit().putInt(to.name, stream.kbps).apply()
         } finally {
             if (part.exists()) part.delete()
         }
@@ -182,17 +194,32 @@ class YouTubeMusic(private val context: Context) {
         return found.copy(url = url, cipher = null)
     }
 
+    @Volatile private var ownFailures = 0
+    @Volatile private var ownRestsUntil = 0L
+
+    /** The account's own addresses were refused three times running: the other way goes first for a while, so no song waits for that. */
+    private fun ownRefused() {
+        if (++ownFailures < 3) return
+        ownFailures = 0
+        ownRestsUntil = android.os.SystemClock.elapsedRealtime() + 10 * 60_000
+        Log.w("YouTubeMusic", "The account's addresses are being refused")
+    }
+
     private val decoder by lazy {
         PlayerDecoder(context) { url -> Http.execute(Request.newBuilder().get(url).build()).let { if (it.responseCode() == 200) it.responseBody() else throw IOException("HTTP ${it.responseCode()}") } }
     }
 
-    private fun extractAudio(id: String, quality: Int): AudioAddress {
-        val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
-        val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+    /** One at a time: each runs YouTube's player code, and several at once take many times as long as one after another. */
+    private val extracting = Mutex()
+
+    private suspend fun extractAudio(id: String, quality: Int): AudioAddress = extracting.withLock { reading {
+        val page = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id")
+        page.fetchPage()
+        val streams = page.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
         val stream = withinRate(streams, ceiling(quality)) { it.averageBitrate }
             ?: throw IOException("No audio stream for $id")
-        return AudioAddress(stream.content, stream.averageBitrate)
-    }
+        AudioAddress(stream.content, stream.averageBitrate, stream.itagItem?.contentLength?.takeIf { it > 0 }, itag = stream.itag.coerceAtLeast(0))
+    } }
 
     private fun note(song: Song, name: String, got: Delivered) {
         val lossless = got.format in setOf("FLAC", "WAV", "AIFF", "ALAC")
@@ -201,9 +228,9 @@ class YouTubeMusic(private val context: Context) {
     }
 
     /** In ranges: YouTube slows a request for the whole file to about playing speed. */
-    private suspend fun download(stream: AudioAddress, to: File) {
-        to.outputStream().use { out ->
-            var at = 0L
+    private suspend fun download(stream: AudioAddress, to: File, goOn: Boolean = false) {
+        var at = if (goOn) to.length() else 0L
+        java.io.FileOutputStream(to, goOn).use { out ->
             var total = stream.bytes
             while (total == null || at < total) {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -215,7 +242,6 @@ class YouTubeMusic(private val context: Context) {
                     connection.setRequestProperty("Range", "bytes=$at-${at + CHUNK - 1}")
                     val code = connection.responseCode
                     if (code == 416 && at > 0 && total == null) break
-                    if (code == 403) decoder.stale()
                     if (code != 200 && code != 206) throw IOException("HTTP $code")
                     if (code == 200 && at > 0) throw IOException("Server ignored audio range")
                     val range = connection.getHeaderField("Content-Range")
@@ -282,6 +308,8 @@ class YouTubeMusic(private val context: Context) {
     companion object {
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
         private const val CHUNK = 1L shl 20
+        /** About one open address in four is refused, so four in a row fail for less than one song in a hundred. */
+        private const val TRIES = 4
 
         internal fun ceiling(quality: Int) = when (quality) { 0 -> 80; 2 -> 140; else -> 170 }
 

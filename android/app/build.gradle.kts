@@ -1,3 +1,7 @@
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -15,8 +19,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // The three properties are for trying an update out against a test server; a release leaves them alone.
-        versionCode = (findProperty("appyCode") as String?)?.toInt() ?: 19
-        versionName = findProperty("appyName") as String? ?: "1.2.1"
+        versionCode = (findProperty("appyCode") as String?)?.toInt() ?: 20
+        versionName = findProperty("appyName") as String? ?: "1.2.2"
         buildConfigField("String", "UPDATES", "\"${findProperty("appyUpdates") ?: "https://api.github.com/repos/Velqoradevs/appy-music/releases?per_page=15"}\"")
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }
@@ -61,6 +65,23 @@ val extractorStripped = tasks.register<Jar>("stripExtractorUtils") {
     val raw: FileCollection = extractorRaw
     from(raw.elements.map { files -> files.map { zipTree(it) } })
     exclude("org/schabi/newpipe/extractor/utils/Utils.class", "org/schabi/newpipe/extractor/utils/Utils$*.class")
+    // Android 12 and older have no Collectors.toUnmodifiableList(), which the extractor calls for every picture it reads, so
+    // each search and song failed there. toList() has the same shape and is on every version: only the name changes.
+    val made = archiveFile
+    doLast {
+        val jar = made.get().asFile
+        val old = "\u0001\u0000\u0012toUnmodifiableList"
+        val entries = ZipFile(jar).use { zip -> zip.entries().toList().filter { !it.isDirectory }.map { it.name to zip.getInputStream(it).readBytes() } }
+        var changed = 0
+        ZipOutputStream(jar.outputStream()).use { out ->
+            entries.forEach { (name, bytes) ->
+                val text = String(bytes, Charsets.ISO_8859_1)
+                val fixed = if (name.endsWith(".class") && old in text) { changed++; text.replace(old, "\u0001\u0000\u0006toList").toByteArray(Charsets.ISO_8859_1) } else bytes
+                out.putNextEntry(ZipEntry(name)); out.write(fixed); out.closeEntry()
+            }
+        }
+        check(changed > 0) { "The extractor no longer calls toUnmodifiableList: take this step out" }
+    }
 }
 
 dependencies {

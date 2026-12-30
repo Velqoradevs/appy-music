@@ -1,5 +1,7 @@
 package com.halo.music.ui.tv
 
+import com.halo.music.ui.Round
+import com.halo.music.ui.playList
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -106,7 +108,6 @@ import com.halo.music.ui.picture
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
-import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -228,7 +229,7 @@ fun TvRoot(user: UserData, chosen: Settings, onLeave: () -> Unit) {
                             catalog.albums.chunked(20).take(4).forEachIndexed { i, albums -> item("albums-$i") { Row(if (i == 0) "Albums" else "", albums, { it.songs.first() }, { it.title }, { it.artist }) { a -> open(Opened(a.title) { a.songs }) } } }
                             if (all.isEmpty()) item("none") { Note("Songs you favourite, download or put in a playlist are kept here.") }
                         }
-                        TvTab.SEARCH -> SearchPage()
+                        TvTab.SEARCH -> SearchPage(open)
                         TvTab.SETTINGS -> SettingsPage(chosen)
                     }
                 } }
@@ -266,14 +267,14 @@ private fun TopBar(tab: TvTab, song: Song?, backdrop: Backdrop, modifier: Modifi
     }.padding(top = 20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Box(Modifier.glass(backdrop, reach = 0.85f).height(54.dp).focusGroup()) {
             val at by animateFloatAsState(tab.ordinal.toFloat(), spring(0.78f, 380f), label = "bubble")
-            Box(Modifier.padding(4.dp).graphicsLayer { translationX = at * 108.dp.toPx() }.size(108.dp, 46.dp).clip(Capsule()).background(Color.White.copy(alpha = 0.16f)))
+            Box(Modifier.padding(4.dp).graphicsLayer { translationX = at * 108.dp.toPx() }.size(108.dp, 46.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White.copy(alpha = 0.16f)))
             Row(Modifier.padding(4.dp)) {
                 TvTab.entries.forEach { t ->
                     val source = remember { MutableInteractionSource() }
                     val on by source.collectIsFocusedAsState()
                     // Resting on a tab for a moment opens it, as on the living room boxes this sits beside.
                     LaunchedEffect(on) { if (on && t != tab) { delay(160); onTab(t) } }
-                    Row(Modifier.size(108.dp, 46.dp).then(if (on) Modifier.border(2.dp, Color.White, Capsule()) else Modifier).clip(Capsule()).then(if (t == tab) Modifier.focusRequester(bar) else Modifier)
+                    Row(Modifier.size(108.dp, 46.dp).then(if (on) Modifier.border(2.dp, Color.White, Capsule()) else Modifier).clip(androidx.compose.foundation.shape.CircleShape).then(if (t == tab) Modifier.focusRequester(bar) else Modifier)
                         .clickable(source, null) { onTab(t) }.semantics { contentDescription = t.title }, Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
                         Glyph(t.icon, 18.dp, if (t == tab) glass.accent else glass.contentColor)
                         Label(t.title, Type.Callout, if (t == tab) glass.accent else glass.contentColor)
@@ -324,7 +325,7 @@ private fun <T> Row(title: String, things: List<T>, cover: (T) -> Song, name: (T
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides Plain) { LazyRow(Modifier.fillMaxWidth().focusRestorer(), contentPadding = PaddingValues(horizontal = Side, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         itemsIndexed(things) { i, thing ->
             Column(Modifier.width(148.dp)) {
-                Box(Modifier.size(148.dp).then(if (leads && i == 0) Modifier.focusRequester(first.at) else Modifier).remote(RoundedRectangle(14.dp)) { onPick(thing) }) { Cover(cover(thing), Artwork.CARD, Modifier.fillMaxSize(), 14.dp) }
+                Box(Modifier.size(148.dp).then(if (leads && i == 0) Modifier.focusRequester(first.at) else Modifier).remote(Round(14.dp)) { onPick(thing) }) { Cover(cover(thing), Artwork.CARD, Modifier.fillMaxSize(), 14.dp) }
                 Label(name(thing), Type.Callout, modifier = Modifier.padding(top = 10.dp))
                 Label(about(thing), Type.Caption, palette.dim)
             }
@@ -336,7 +337,7 @@ private fun <T> Row(title: String, things: List<T>, cover: (T) -> Song, name: (T
 private fun Column(arrangement: Arrangement.Vertical, content: @Composable () -> Unit) = Column(verticalArrangement = arrangement) { content() }
 
 @Composable
-private fun SongLine(song: Song, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(modifier.fillMaxWidth().padding(horizontal = Side - 12.dp).remote(RoundedRectangle(14.dp), 1.015f, 2.dp, onClick).padding(horizontal = 12.dp, vertical = 7.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+private fun SongLine(song: Song, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(modifier.fillMaxWidth().padding(horizontal = Side - 12.dp).remote(Round(14.dp), 1.015f, 2.dp, onClick).padding(horizontal = 12.dp, vertical = 7.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
     Cover(song, Artwork.THUMB, Modifier.size(50.dp), 9.dp)
     Column(Modifier.weight(1f)) { Label(song.title); Label(song.artist, Type.Callout, palette.dim) }
     if (song.durationMs > 0) Label("%d:%02d".format(song.durationMs / 60_000, song.durationMs / 1000 % 60), Type.Callout, palette.dim)
@@ -356,7 +357,7 @@ private fun ListPage(opened: Opened) {
 }
 
 @Composable
-private fun SearchPage() {
+private fun SearchPage(open: (Opened) -> Unit) {
     val first = LocalFirst.current.at
     val app = HaloApp.get()
     var typed by remember { mutableStateOf("") }
@@ -383,12 +384,17 @@ private fun SearchPage() {
     }
     // What is typed is looked for once the typing rests, so the remote needs no separate button.
     LaunchedEffect(typed) { delay(700); asked = typed.trim() }
+    // Whoever the search is about comes first, with their own lists.
+    val about by produceState<com.halo.music.account.Found?>(null, asked) {
+        value = null
+        if (asked.length > 1) value = try { app.google.search(asked, com.halo.music.account.Narrow.ALL) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 92.dp, bottom = 48.dp)) {
         item("field") {
             var on by remember { mutableStateOf(false) }
             BasicTextField(typed, { typed = it }, Modifier.padding(horizontal = Side, vertical = 14.dp).fillMaxWidth().focusRequester(first).onFocusChanged { on = it.isFocused }, singleLine = true, textStyle = Type.Title.copy(color = palette.text), cursorBrush = SolidColor(palette.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { asked = typed.trim(); defaultKeyboardAction(ImeAction.Done) })) { field ->
-                Row(Modifier.clip(Capsule()).background(palette.field).then(if (on) Modifier.border(2.dp, Color.White, Capsule()) else Modifier).padding(horizontal = 22.dp).height(58.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                Row(Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(palette.field).then(if (on) Modifier.border(2.dp, Color.White, Capsule()) else Modifier).padding(horizontal = 22.dp).height(58.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                     Glyph(Icons.Search, 24.dp, palette.dim)
                     Box(Modifier.weight(1f)) { if (typed.isEmpty()) Label("Songs and artists", Type.Title, palette.dim); field() }
                 }
@@ -397,6 +403,12 @@ private fun SearchPage() {
         item { Choice("Search results", "Press to switch category", listOf("Songs","Playlists","Videos")[category]) {
             category = (category + 1) % (if (prefs.settings.musicOnly) 2 else 3)
         } }
+        about?.takeIf { category == 0 && it.top?.kind == com.halo.music.account.Narrow.ARTISTS }?.let { found ->
+            val artist = found.top!!
+            item("artist") { Choice(artist.title, artist.about.ifEmpty { "Artist" }, "Shuffle") { scope.playList(found.lists?.shuffle, found.topSongs) {} } }
+            item("artist-mix") { Choice("${artist.title} Mix", "Their songs, and others like them", "Play") { scope.playList(found.lists?.mix, found.topSongs) {} } }
+            item("artist-songs") { Choice("Songs by ${artist.title}", "Most played first", "Open") { open(Opened(artist.title) { app.google.artist(artist.browseId!!).let { page -> page.allSongs?.let { app.google.songs(it) }.orEmpty().ifEmpty { page.songs } } }) } }
+        }
         itemsIndexed(lists) { _, list ->
             Choice(list.first, "YouTube Music", "Play") {
                 scope.launch {
@@ -410,7 +422,7 @@ private fun SearchPage() {
         when {
             asked.isBlank() -> item("hint") { Note("Press OK to type, or use the microphone on your remote's keyboard.") }
             found == null -> item("wait") { Note("Looking…") }
-            list.isNullOrEmpty() && other.isEmpty() && lists.isEmpty() -> item("none") { Note("Nothing was found for \u201c$asked\u201d.") }
+            list.isNullOrEmpty() && other.isEmpty() && lists.isEmpty() && about?.empty != false -> item("none") { Note("Nothing was found for \u201c$asked\u201d.") }
             else -> {
                 itemsIndexed(list.orEmpty()) { _, song -> SongLine(song) { app.player.radio(song) } }
                 itemsIndexed(other) { _, track ->
@@ -472,7 +484,7 @@ private fun SettingsPage(s: Settings) {
 }
 
 @Composable
-private fun Choice(title: String, about: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(modifier.padding(horizontal = Side).fillMaxWidth().remote(RoundedRectangle(18.dp), 1.015f, 2.dp, onClick).background(palette.card).padding(horizontal = 20.dp, vertical = 13.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+private fun Choice(title: String, about: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(modifier.padding(horizontal = Side).fillMaxWidth().remote(Round(18.dp), 1.015f, 2.dp, onClick).background(palette.card).padding(horizontal = 20.dp, vertical = 13.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
     Column(Modifier.weight(1f)) { Label(title); Label(about, Type.Callout, palette.dim) }
     Label(value, Type.Body, palette.accent)
 }
@@ -497,7 +509,7 @@ private fun TvPlayer(song: Song, playing: Boolean, user: UserData, covered: Bool
         Row(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 40.dp), Arrangement.spacedBy(56.dp), Alignment.CenterVertically) {
             Column(Modifier.width(330.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
                 val scale by animateFloatAsState(if (playing) 1f else 0.88f, spring(0.86f, 190f), label = "cover")
-                Box(Modifier.size(270.dp).graphicsLayer { scaleX = scale; scaleY = scale; shadowElevation = 24.dp.toPx(); shape = RoundedRectangle(18.dp); clip = true }) { AnimatedContent(song, transitionSpec = { fadeIn(tween(420)) togetherWith fadeOut(tween(420)) }, label = "art") { Cover(it, Artwork.FULL, Modifier.fillMaxSize(), 0.dp, border = false) } }
+                Box(Modifier.size(270.dp).graphicsLayer { scaleX = scale; scaleY = scale; shadowElevation = 24.dp.toPx(); shape = Round(18.dp); clip = true }) { AnimatedContent(song, transitionSpec = { fadeIn(tween(420)) togetherWith fadeOut(tween(420)) }, label = "art") { Cover(it, Artwork.FULL, Modifier.fillMaxSize(), 0.dp, border = false) } }
                 Column(Modifier.fillMaxWidth()) {
                     Label(song.title, Type.Title)
                     Label(if (mix != null) "Mixing" else if (loading) "Loading…" else song.artist, Type.Body, palette.dim)

@@ -4,20 +4,18 @@ package com.halo.music.account
 import com.halo.music.library.Song
 import com.halo.music.online.YouTubeMusic
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -75,20 +73,64 @@ class GoogleAccount(private val secure: SecureStore, private val youtube: YouTub
     suspend fun explore(): List<Shelf> = withContext(Dispatchers.IO) { shelves(browse("FEmusic_explore")) }
 
     suspend fun stationTracks(id: String, audioOnly: Boolean): List<Song> = withContext(Dispatchers.IO) {
-        val panel = post("next") { put("videoId", id); put("playlistId", "RDAMVM$id") }
+        panelSongs(post("next") { put("videoId", id); put("playlistId", "RDAMVM$id") }, audioOnly)
+    }
+
+    private fun panelSongs(panel: JsonObject, audioOnly: Boolean): List<Song> {
         val songs = mutableListOf<Song>()
         walk(panel) { key, node ->
             if (key == "playlistPanelVideoRenderer") {
                 val video = node["videoId"].string()
                 val title = runs(node["title"])
                 val artist = runs(node["longBylineText"]).substringBefore(" • ")
-                val duration = runs(node["lengthText"]).split(':').mapNotNull { it.toLongOrNull() }.fold(0L) { total, n -> total * 60 + n }
                 val type = first(node, "musicVideoType").string()
                 if (video != null && title.isNotBlank() && (!audioOnly || type == null || type == "MUSIC_VIDEO_TYPE_ATV"))
-                    songs.add(youtube.online(video, title, artist, duration * 1000, node["thumbnail"]?.let(::biggest)))
+                    songs.add(youtube.online(video, title, artist, clock(runs(node["lengthText"])), node["thumbnail"]?.let(::biggest)))
             }
         }
-        songs.distinctBy { it.id }
+        return songs.distinctBy { it.id }
+    }
+
+    // ---- Search and artists ----
+
+    private val reader = CatalogueReader(youtube::online)
+    /** The last few answers: going back to one, or typing a word again, shows it at once. */
+    private val answers = object : LinkedHashMap<String, Pair<Long, Found>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<String, Pair<Long, Found>>) = size > 40
+    }
+
+    fun answered(query: String, only: Narrow): Found? = synchronized(answers) { answers["$only|$query"]?.takeIf { System.currentTimeMillis() - it.first < 15 * 60_000 }?.second }
+
+    suspend fun search(query: String, only: Narrow): Found = answered(query, only) ?: withContext(Dispatchers.IO) {
+        kotlinx.coroutines.coroutineScope {
+            val hints = if (only == Narrow.ALL) async { runCatching { reader.suggested(post("music/get_search_suggestions") { put("input", query) }) }.getOrDefault(emptyList()) } else null
+            val found = reader.search(post("search") { put("query", query); only.ask?.let { put("params", it) } }, only)
+            val top = hints?.let { better(query, found, it.await(), com.halo.music.HaloApp.get().store.data.value.settings.musicOnly) }
+            when (top?.kind) {
+                null -> found
+                // The card needs the artist's own lists and songs, which only their page has.
+                Narrow.ARTISTS -> runCatching { artist(top.browseId!!) }.getOrNull().let { Found(top, it?.lists ?: ArtistLists(null, null), it?.songs.orEmpty().take(3), listOfNotNull(found.top) + found.hits.filter { h -> h.browseId != top.browseId }) }
+                else -> Found(top, null, found.topSongs.filter { it.id != top.song?.id }, found.hits)
+            }
+        }
+    }.also { if (!it.empty) synchronized(answers) { answers["$only|$query"] = System.currentTimeMillis() to it } }
+
+    suspend fun suggestions(typed: String): List<String> = withContext(Dispatchers.IO) { reader.suggestions(post("music/get_search_suggestions") { put("input", typed) }) }
+
+    suspend fun artist(id: String): OnlineArtist = withContext(Dispatchers.IO) {
+        val page = browse(id)
+        reader.artist(id, page, shelves(page)) ?: throw IOException("YouTube Music has no page for this artist")
+    }
+
+    /** Everybody who made a song, each with a page of their own. */
+    suspend fun makers(videoId: String): List<ArtistRef> = withContext(Dispatchers.IO) { reader.makers(videoId, post("next") { put("videoId", videoId); put("playlistId", "RDAMVM$videoId") }) }
+
+    suspend fun artistNamed(name: String): String = closest(name, search(name, Narrow.ARTISTS).hits)?.browseId ?: throw IOException("YouTube Music has no page for $name")
+
+    /** The songs of one of an artist's own endless lists. */
+    suspend fun listed(list: String, audioOnly: Boolean): List<Song> = withContext(Dispatchers.IO) {
+        val panel = post("next") { put("playlistId", list); if (list.startsWith("RDAO")) put("params", "wAEB8gECGAE%3D") else put("params", "wAEB") }
+        panelSongs(panel, audioOnly).ifEmpty { panelSongs(panel, false) }
     }
 
     private fun sectionsAfter(page: JsonObject): String? {
@@ -219,27 +261,6 @@ class GoogleAccount(private val secure: SecureStore, private val youtube: YouTub
         return "SAPISIDHASH ${now}_$hash"
     }
 
-    // ---- Reading pages. Found by renderer name wherever it sits, because the nesting changes often. ----
-
-    private fun walk(e: JsonElement, visit: (String, JsonObject) -> Unit) {
-        when (e) {
-            is JsonArray -> e.forEach { walk(it, visit) }
-            is JsonObject -> e.forEach { (name, value) -> if (value is JsonObject) visit(name, value); walk(value, visit) }
-            else -> Unit
-        }
-    }
-
-    private fun first(e: JsonElement, name: String): JsonElement? = when (e) {
-        is JsonArray -> e.firstNotNullOfOrNull { first(it, name) }
-        is JsonObject -> e[name] ?: e.values.firstNotNullOfOrNull { first(it, name) }
-        else -> null
-    }
-
-    private fun JsonElement?.string() = (this as? JsonPrimitive)?.contentOrNull
-    private fun runs(e: JsonElement?): String = ((e as? JsonObject)?.get("runs") as? JsonArray).orEmpty().joinToString("") { (it as? JsonObject)?.get("text").string().orEmpty() }
-
-    private fun biggest(e: JsonElement): String? = (first(e, "thumbnails") as? JsonArray)?.lastOrNull()?.let { (it as? JsonObject)?.get("url").string() }
-
     private fun continuation(page: JsonObject): String? {
         var token: String? = null
         walk(page) { name, node -> if (name == "continuationItemRenderer") token = first(node, "token").string() ?: token }
@@ -270,8 +291,8 @@ class GoogleAccount(private val secure: SecureStore, private val youtube: YouTub
         val video = go?.get("watchEndpoint")?.let { first(it, "videoId") }.string()
         val browse = go?.get("browseEndpoint")?.let { first(it, "browseId") }.string()
         val song = video?.let { youtube.online(it, title, subtitle.split(" • ").firstOrNull { p -> p != "Song" && p != "Video" }.orEmpty(), 0, thumb) }
-        // Artist and podcast pages have no list of songs to open.
-        return if (song == null && browse?.let { it.startsWith("VL") || it.startsWith("MPRE") } != true) null else FeedItem(title, subtitle, thumb, song, browse)
+        // Podcast pages have nothing to open here.
+        return if (song == null && browse?.let { it.startsWith("VL") || it.startsWith("MPRE") || isArtist(it) } != true) null else FeedItem(title, subtitle, thumb, song, browse)
     }
 
     private fun row(node: JsonObject, cover: String?): Song? {

@@ -26,12 +26,11 @@ import androidx.compose.ui.unit.dp
 import com.halo.music.HaloApp
 import com.halo.music.online.MusicSource
 import com.halo.music.online.SourceKind
-import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun Input(value: String, hint: String, secret: Boolean = false, keyboard: KeyboardType = KeyboardType.Uri, onChange: (String) -> Unit) = BasicTextField(
-    value, onChange, Modifier.fillMaxWidth().clip(RoundedRectangle(13.dp)).background(palette.text.copy(alpha = 0.08f)).padding(13.dp),
+    value, onChange, Modifier.fillMaxWidth().clip(Round(13.dp)).background(palette.text.copy(alpha = 0.08f)).padding(13.dp),
     textStyle = Type.Body.copy(color = palette.text), singleLine = true, cursorBrush = SolidColor(palette.accent),
     keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboard, autoCorrectEnabled = false),
     visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,

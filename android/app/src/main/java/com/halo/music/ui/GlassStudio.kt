@@ -44,8 +44,6 @@ import com.halo.music.library.Artwork
 import com.halo.music.library.GlassLook
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.shapes.Capsule
-import com.kyant.shapes.RoundedRectangle
 import kotlin.math.roundToInt
 
 @Composable
@@ -59,7 +57,7 @@ fun GlassPage(data: PageData) {
                 GlassLook.PRESETS.forEach { (name, preset) ->
                     val on = preset == look
                     Box(
-                        Modifier.height(38.dp).press { set { preset } }.clip(Capsule()).background(if (on) palette.accent else palette.field).sheen().padding(horizontal = 18.dp),
+                        Modifier.height(38.dp).press { set { preset } }.clip(androidx.compose.foundation.shape.CircleShape).background(if (on) palette.accent else palette.field).sheen().padding(horizontal = 18.dp),
                         Alignment.Center,
                     ) { Label(name, Type.Callout, if (on) Color.White else palette.text) }
                 }
@@ -99,7 +97,7 @@ private fun Preview(data: PageData) {
     val covers = remember(data.catalog) { data.catalog.albums.take(6).map { it.songs.first() } }
     val backdrop = rememberLayerBackdrop()
     var at by remember { mutableStateOf(Offset.Zero) }
-    Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(230.dp).clip(RoundedRectangle(24.dp)).background(palette.card)) {
+    Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(230.dp).clip(Round(24.dp)).background(palette.card)) {
         Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(palette.card)) {
             Row(Modifier.fillMaxHeight()) {
                 covers.chunked(2).forEach { pair ->

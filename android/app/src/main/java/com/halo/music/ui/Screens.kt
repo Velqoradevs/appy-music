@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -76,7 +77,6 @@ import com.halo.music.library.rememberCoverColors
 import com.halo.music.player.NowPlaying
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.launch
 import com.halo.music.online.combined
@@ -94,31 +94,37 @@ private fun topInset() = WindowInsets.statusBars.asPaddingValues().calculateTopP
 
 /** A root page: the big title scrolls with the list, and one glass button floats over it. */
 @Composable
-internal fun RootPage(title: String, data: PageData, corner: ImageVector = Icons.More, content: LazyListScope.() -> Unit) {
+internal fun RootPage(title: String, data: PageData, corner: ImageVector = Icons.More, onRefresh: (suspend () -> Unit)? = null, content: LazyListScope.() -> Unit) {
     val backdrop = rememberLayerBackdrop()
     val page = palette.page
     val list = rememberLazyListState()
-    val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 20 } }
-    Box(Modifier.fillMaxSize()) {
+    val away = rememberScrolledAway(list, 58.dp)
+    val scrolled by remember { derivedStateOf { away() > 0f } }
+    val pull = rememberPull(onRefresh)
+    val top = topInset()
+    Box(Modifier.fillMaxSize().pulled(pull)) {
         LazyColumn(
-            Modifier.fillMaxSize().recordFor(backdrop, LocalGlass.current.mode != GlassMode.OFF).background(page), list,
+            Modifier.fillMaxSize().recordFor(backdrop, LocalGlass.current.mode != GlassMode.OFF).background(page).followPull(pull), list,
             contentPadding = PaddingValues(top = topInset() + 14.dp, bottom = DockSpace),
         ) {
-            item(key = "title") { Label(title, Type.Hero, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 10.dp, end = 80.dp)) }
-            content()
+            item(key = "title") { HeroTitle(title, away, Modifier.padding(start = 20.dp, top = 8.dp, bottom = 10.dp, end = 126.dp)) }
+            MovingScope(this, list, across = false, from = top + 44.dp, next = 1).content()
         }
-        if (scrolled) TopBlur(backdrop, page, 26.dp)
-        RoundGlass(corner, "Settings", backdrop, Modifier.align(Alignment.TopEnd).padding(top = topInset() + 16.dp, end = 20.dp)) {
-            data.nav.open(Route.SettingsPage)
+        if (scrolled) TopBlur(backdrop, page, 64.dp) { away() }
+        if (scrolled) BarTitle(title, { away() * 1.7f - 0.7f }, Modifier.align(Alignment.TopCenter).padding(top = top + 16.dp, start = 126.dp, end = 126.dp).height(42.dp))
+        PullDrop(pull, backdrop, top + 14.dp)
+        Row(Modifier.align(Alignment.TopEnd).padding(top = top + 16.dp, end = 20.dp), Arrangement.spacedBy(10.dp)) {
+            RoundGlass(Icons.Menu, "Menu", backdrop) { data.nav.drawerOpen = true }
+            RoundGlass(corner, "Settings", backdrop) { data.nav.open(Route.SettingsPage) }
         }
     }
 }
 
 /** What scrolls under the top of a page goes soft there. */
 @Composable
-private fun TopBlur(backdrop: Backdrop, page: Color, below: androidx.compose.ui.unit.Dp) {
-    if (LocalBlurEdges.current) Box(Modifier.fillMaxWidth().height(topInset() + below).blurEdge(backdrop, page, atTop = true))
-    else Box(Modifier.fillMaxWidth().height(topInset() + below).background(Brush.verticalGradient(0f to page, 0.7f to page.copy(alpha = 0.92f), 1f to page.copy(alpha = 0f))))
+private fun TopBlur(backdrop: Backdrop, page: Color, below: androidx.compose.ui.unit.Dp, shown: () -> Float = { 1f }) {
+    if (LocalBlurEdges.current) Box(Modifier.graphicsLayer { alpha = shown().coerceIn(0f, 1f) }.fillMaxWidth().height(topInset() + below).blurEdge(backdrop, page, atTop = true))
+    else Box(Modifier.graphicsLayer { alpha = shown().coerceIn(0f, 1f) }.fillMaxWidth().height(topInset() + below).background(Brush.verticalGradient(0f to page, 0.7f to page.copy(alpha = 0.92f), 1f to page.copy(alpha = 0f))))
 }
 
 @Composable
@@ -135,24 +141,31 @@ internal fun InnerPage(
     title: String, data: PageData, background: Color = palette.page,
     actions: @Composable RowScope.(Backdrop) -> Unit = {},
     showTitle: Boolean = true,
+    list: LazyListState = rememberLazyListState(),
+    onRefresh: (suspend () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val backdrop = rememberLayerBackdrop()
-    val list = rememberLazyListState()
-    val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    // With a title of its own in the page, the one in the bar waits until that has gone under it.
+    val away = rememberScrolledAway(list, 90.dp, 250.dp)
+    val scrolled by remember(away) { derivedStateOf { away() > 0f } }
+    val pull = rememberPull(onRefresh)
+    val top = topInset()
     // The keyboard pushes the page up, so the field being typed in is never under it.
-    Box(Modifier.fillMaxSize().imePadding()) {
+    Box(Modifier.fillMaxSize().imePadding().pulled(pull)) {
         LazyColumn(
-            Modifier.fillMaxSize().recordFor(backdrop, LocalGlass.current.mode != GlassMode.OFF).background(background), list,
-            contentPadding = PaddingValues(top = if (showTitle) topInset() + 68.dp else 0.dp, bottom = DockSpace), content = content,
-        )
-        if (showTitle || scrolled) TopBlur(backdrop, background, 84.dp)
+            Modifier.fillMaxSize().recordFor(backdrop, LocalGlass.current.mode != GlassMode.OFF).background(background).followPull(pull), list,
+            contentPadding = PaddingValues(top = if (showTitle) topInset() + 68.dp else 0.dp, bottom = DockSpace),
+        ) { MovingScope(this, list, across = false, from = top + 46.dp).content() }
+        if (showTitle || scrolled) TopBlur(backdrop, background, 84.dp) { if (showTitle) 1f else away() }
+        PullDrop(pull, backdrop, top + 14.dp)
         Row(
             Modifier.fillMaxWidth().padding(top = topInset() + 10.dp, start = 16.dp, end = 16.dp),
             Arrangement.SpaceBetween, Alignment.CenterVertically,
         ) {
             RoundGlass(Icons.Back, "Back", backdrop) { data.nav.back() }
-            if (showTitle || scrolled) Label(title, Type.Headline, modifier = Modifier.weight(1f).padding(horizontal = 12.dp), align = TextAlign.Center)
+            if (showTitle) Label(title, Type.Headline, modifier = Modifier.weight(1f).padding(horizontal = 12.dp), align = TextAlign.Center)
+            else if (scrolled) BarTitle(title, away, Modifier.weight(1f).padding(horizontal = 12.dp))
             Row(Modifier.widthIn(min = 42.dp), Arrangement.spacedBy(10.dp, Alignment.End)) { actions(backdrop) }
         }
     }
@@ -164,7 +177,7 @@ private fun Row(
     alignment: Alignment.Vertical = Alignment.CenterVertically, content: @Composable RowScope.() -> Unit,
 ) = BaseRow(modifier, arrangement, alignment, content)
 
-private fun LazyListScope.songRows(songs: List<Song>, data: PageData, playlist: Long? = null, numbered: Boolean = false, subtitle: (Song) -> String? = { it.artist }) {
+internal fun LazyListScope.songRows(songs: List<Song>, data: PageData, playlist: Long? = null, numbered: Boolean = false, subtitle: (Song) -> String? = { it.artist }) {
     itemsIndexed(songs, key = { i, s -> "song-$i-${s.id}" }) { index, song ->
         SongRow(
             song,
@@ -176,9 +189,34 @@ private fun LazyListScope.songRows(songs: List<Song>, data: PageData, playlist: 
     }
 }
 
+/** The songs of a list of the listener's own, each with a handle to put it elsewhere. */
+private fun LazyListScope.sortRows(order: Reorder<Song>, paper: Color, data: PageData, playlist: Long) {
+    val moving = this as? MovingScope
+    val first = moving?.skip(order.items.size) ?: 0
+    // Straight into the real list: a lifted row has to lie over its neighbours, which it could not from inside a wrapper.
+    (moving?.plain ?: this).itemsIndexed(order.items, key = { _, s -> sortKey(s) }) { index, song ->
+        SortRow(order, sortKey(song), paper) {
+            SongRow(song, { play(order.items, index) }, { data.nav.sheet = Sheet.SongMenu(song, playlist = playlist) },
+                if (moving != null && !order.lifted(sortKey(song))) Modifier.scrollLinked(moving.list, { first + index }, false, moving.from) else Modifier,
+                current = data.now.song?.id == song.id, playing = data.now.playing) { SortHandle(order, sortKey(song), song.title) }
+        }
+    }
+}
+
+private fun sortKey(song: Song): Any = "sort-${song.id}"
+
+/** An item with movement of its own, left out of what the page does to the rest. */
+internal fun LazyListScope.still(key: String, content: @Composable () -> Unit) { val moving = this as? MovingScope; moving?.skip(1); (moving?.plain ?: this).item(key) { content() } }
+
+/** What pulling a page down does: YouTube Music's part of it is fetched again, or else the phone is looked through. */
+internal suspend fun freshen(feed: com.halo.music.account.Feed?) {
+    if (feed == null) return HaloApp.get().library.rescan()
+    feed.again()?.let { android.widget.Toast.makeText(HaloApp.get(), it, android.widget.Toast.LENGTH_SHORT).show() }
+}
+
 @Composable
 internal fun AlbumShelf(albums: List<Album>, data: PageData) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    ShelfRow {
         itemsIndexed(albums, key = { _, it -> it.id }) { index, album ->
             CoverCard(album.songs.first(), album.title, album.artist, Modifier.appear(index).width(158.dp)) { data.nav.open(Route.AlbumPage(album.id)) }
         }
@@ -215,7 +253,7 @@ internal fun EmptyLibrary(loaded: Boolean, data: PageData) {
 @Composable
 fun Pill(text: String, icon: ImageVector?, modifier: Modifier = Modifier, color: Color = palette.accent, background: Color = palette.field, onClick: () -> Unit) {
     Row(
-        modifier.height(48.dp).press(onClick = onClick).clip(Capsule()).background(background).sheen().padding(horizontal = 24.dp),
+        modifier.height(48.dp).press(onClick = onClick).clip(androidx.compose.foundation.shape.CircleShape).background(background).sheen().padding(horizontal = 24.dp),
         Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) Glyph(icon, 18.dp, color)
@@ -233,7 +271,7 @@ fun NewPage(data: PageData) {
     val feed by HaloApp.get().newFeed.state.collectAsState()
     val session by HaloApp.get().google.session.collectAsState()
     androidx.compose.runtime.LaunchedEffect(online, session) { if (online) HaloApp.get().newFeed.refresh() }
-    RootPage("New", data) {
+    RootPage("New", data, onRefresh = { freshen(HaloApp.get().newFeed.takeIf { online }) }) {
         if (online) {
             val first = feed.shelves.firstOrNull { it.items.first().song == null }
             if (first == null && feed.busy) { item("waiting") { Skeleton() }; return@RootPage }
@@ -266,7 +304,7 @@ fun NewPage(data: PageData) {
                     Spacer(Modifier.height(8.dp))
                     Box(Modifier.fillMaxWidth().aspectRatio(1.32f)) {
                         Cover(album.songs.first(), Artwork.FULL, Modifier.fillMaxSize(), 12.dp)
-                        Box(Modifier.fillMaxSize().clip(RoundedRectangle(12.dp)).background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
+                        Box(Modifier.fillMaxSize().clip(Round(12.dp)).background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
                         Label("${count(album.songs.size, "song")}, ${album.songs.sumOf { it.durationMs }.asClock()}", Type.Callout, Color.White, Modifier.align(Alignment.BottomStart).padding(14.dp))
                     }
                 }
@@ -330,14 +368,14 @@ fun RadioPage(data: PageData) {
             catalog.artists.sortedByDescending { it.songs.size }.take(8).forEach { if (it.songs.size >= 3) add(Station("${it.name} Radio", "And more like it", it.songs)) }
         }
     }
-    RootPage("Radio", data) {
+    RootPage("Radio", data, onRefresh = { freshen(HaloApp.get().homeFeed.takeIf { online }) }) {
         if (stations.isEmpty()) { item { if (online && feed.busy) Skeleton(short = true) else EmptyLibrary(catalog.loaded, data) }; return@RootPage }
         stations.firstOrNull()?.let { first ->
             item("yours") {
                 val colors by rememberCoverColors(data.now.song ?: first.songs.first())
                 Column(
                     Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().press { first.start() }
-                        .clip(RoundedRectangle(18.dp)).background(Brush.linearGradient(listOf(colors.vivid, colors.base))).padding(20.dp),
+                        .clip(Round(18.dp)).background(Brush.linearGradient(listOf(colors.vivid, colors.base))).padding(20.dp),
                 ) {
                     Glyph(Icons.Radio, 34.dp, Color.White)
                     Spacer(Modifier.height(54.dp))
@@ -354,7 +392,7 @@ fun RadioPage(data: PageData) {
                     Label(station.title, Type.Headline)
                     Label(station.about, Type.Callout, palette.dim)
                 }
-                Box(Modifier.size(34.dp).clip(Capsule()).background(palette.field), Alignment.Center) { Glyph(Icons.Play, 14.dp, palette.accent) }
+                Box(Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape).background(palette.field), Alignment.Center) { Glyph(Icons.Play, 14.dp, palette.accent) }
             }
         }
     }
@@ -394,7 +432,7 @@ fun LibraryPage(data: PageData) {
     val nav = data.nav
     val recent = remember(data.catalog) { data.catalog.albums.sortedByDescending { it.addedAt }.take(40) }
     val pins = remember(data.catalog, data.user) { data.user.pins.mapNotNull { pinView(it, data.catalog, data.user) } }
-    RootPage("Library", data) {
+    RootPage("Library", data, onRefresh = { freshen(null) }) {
         if (pins.isNotEmpty()) item("pins") {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
                 pins.chunked(3).forEach { row ->
@@ -443,7 +481,7 @@ fun AlbumsPage(data: PageData) = InnerPage("Albums", data) { albumGrid(data.cata
 fun ArtistsPage(data: PageData) = InnerPage("Artists", data) {
     items(data.catalog.artists, key = { it.name }) { artist ->
         Row(Modifier.fillMaxWidth().clickable(null, null) { data.nav.open(Route.ArtistPage(artist.name)) }.padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(14.dp)) {
-            Cover(artist.songs.first(), Artwork.THUMB, Modifier.size(52.dp).clip(Capsule()), 0.dp, false)
+            Cover(artist.songs.first(), Artwork.THUMB, Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape), 0.dp, false)
             Column(Modifier.weight(1f)) {
                 Label(artist.name)
                 Label(count(artist.songs.size, "song"), Type.Callout, palette.dim)
@@ -462,13 +500,13 @@ fun GenresPage(data: PageData) = InnerPage("Genres", data) {
 fun PlaylistsPage(data: PageData) = InnerPage("Playlists", data, actions = { RoundGlass(Icons.Plus, "New playlist", it) { data.nav.sheet = Sheet.NamePlaylist(emptyList()) } }) {
     item("new") {
         Row(Modifier.fillMaxWidth().press { data.nav.sheet = Sheet.NamePlaylist(emptyList()) }.padding(horizontal = 20.dp, vertical = 7.dp), Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(72.dp).clip(RoundedRectangle(10.dp)).background(palette.field), Alignment.Center) { Glyph(Icons.Plus, 26.dp, palette.accent) }
+            Box(Modifier.size(72.dp).clip(Round(10.dp)).background(palette.field), Alignment.Center) { Glyph(Icons.Plus, 26.dp, palette.accent) }
             Label("New Playlist", Type.Body, palette.accent)
         }
     }
     item("link") {
         Row(Modifier.fillMaxWidth().press { data.nav.open(Route.LinkPage()) }.padding(horizontal = 20.dp, vertical = 7.dp), Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(72.dp).clip(RoundedRectangle(10.dp)).background(palette.field), Alignment.Center) { Glyph(Icons.Playlist, 26.dp, palette.accent) }
+            Box(Modifier.size(72.dp).clip(Round(10.dp)).background(palette.field), Alignment.Center) { Glyph(Icons.Playlist, 26.dp, palette.accent) }
             Column(Modifier.weight(1f)) {
                 Label("Import From a Link", Type.Body, palette.accent)
                 Label("Spotify, Apple, Amazon, YouTube and more", Type.Callout, palette.dim)
@@ -556,14 +594,14 @@ private fun ComingDown() {
     val kept by app.downloads.kept.collectAsState()
     val bytes by androidx.compose.runtime.produceState(0L, kept) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.youtube.keptBytes() } }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-        if (state.busy) Row(Modifier.fillMaxWidth().clip(com.kyant.shapes.RoundedRectangle(18.dp)).background(palette.card).padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        if (state.busy) Row(Modifier.fillMaxWidth().clip(Round(18.dp)).background(palette.card).padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
                 Label(state.trouble ?: "Downloading ${state.done + state.failed + 1} of ${state.total}", Type.Callout)
                 state.now?.let { Label(it.title, Type.Caption, palette.dim) }
                 val share by androidx.compose.animation.core.animateFloatAsState((state.done + state.failed).toFloat() / state.total.coerceAtLeast(1), label = "share")
                 val rail = palette.field
                 val fill = palette.accent
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(Capsule()).background(rail).drawBehind { drawRect(fill, size = androidx.compose.ui.geometry.Size(size.width * share, size.height)) })
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(androidx.compose.foundation.shape.CircleShape).background(rail).drawBehind { drawRect(fill, size = androidx.compose.ui.geometry.Size(size.width * share, size.height)) })
             }
             Pill("Stop", null, color = palette.text) { app.downloads.stop() }
         } else state.trouble?.let { Label(it, Type.Callout, palette.dim, Modifier.padding(vertical = 4.dp), lines = 2) }
@@ -591,13 +629,16 @@ private fun RecordPage(
     val lead = songs.firstOrNull()
     val color = rememberPageColor(lead)
     val store = HaloApp.get().store
-    InnerPage(title, data, color, showTitle = false, actions = {
+    val list = rememberLazyListState()
+    val away = rememberScrolledAway(list, 300.dp)
+    val order = rememberReorder(songs, list, ::sortKey) { sorted, _ -> if (playlist != null) store.sortPlaylist(playlist, sorted.map { it.id }) }
+    InnerPage(title, data, color, showTitle = false, list = list, actions = {
         RoundGlass(Icons.Pin, if (pin in data.user.pins) "Unpin" else "Pin", it, active = pin in data.user.pins) { store.togglePin(pin) }
         if (playlist != null) RoundGlass(Icons.Trash, "Delete playlist", it) { data.nav.back(); store.deletePlaylist(playlist) }
     }) {
-        item("header") {
+        still("header") {
             Column(Modifier.fillMaxWidth().padding(top = topInset() + 66.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Cover(lead, Artwork.FULL, Modifier.fillMaxWidth(0.66f).aspectRatio(1f), 12.dp)
+                Cover(lead, Artwork.FULL, Modifier.headCover(away).fillMaxWidth(0.66f).aspectRatio(1f), 12.dp)
                 Spacer(Modifier.height(18.dp))
                 Label(title, Type.Title, modifier = Modifier.padding(horizontal = 28.dp), lines = 2, align = TextAlign.Center)
                 Label(subtitle, Type.Title.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), palette.text.copy(alpha = 0.85f),
@@ -606,7 +647,8 @@ private fun RecordPage(
                 if (songs.isNotEmpty()) PlayShuffle(songs, Color.White, Color.White.copy(alpha = 0.14f), download = true)
             }
         }
-        songRows(songs, data, playlist, numbered) { if (numbered && it.artist == subtitle) null else it.artist }
+        if (playlist != null && songs.size > 1) sortRows(order, color, data, playlist)
+        else songRows(songs, data, playlist, numbered) { if (numbered && it.artist == subtitle) null else it.artist }
         item("total") {
             Label("${count(songs.size, "song")}, ${count((songs.sumOf { it.durationMs } / 60_000).toInt(), "minute")}", Type.Callout, palette.dim, Modifier.padding(20.dp))
         }
@@ -637,7 +679,7 @@ fun AlbumPage(id: Long, data: PageData) {
 @Composable
 fun PlaylistPage(id: Long, data: PageData) {
     val list = data.user.playlists.find { it.id == id } ?: return Gone(data)
-    val songs = remember(list, data.catalog) { list.songs.mapNotNull(data.catalog.byId::get) }
+    val songs = remember(list, data.catalog) { list.songs.distinct().mapNotNull(data.catalog.byId::get) }
     RecordPage(list.name, "Your playlist", if (songs.isEmpty()) "Add songs from any song's menu" else "", songs, data, "playlist:$id", false, playlist = id)
 }
 
@@ -655,12 +697,14 @@ fun ArtistPage(name: String, data: PageData) {
     val top = remember(artist, data.user.plays) { artist.songs.sortedByDescending { data.user.plays[it.id] ?: 0 } }
     OnArtwork {
         val color = rememberPageColor(artist.songs.first())
-        InnerPage(name, data, color, showTitle = false, actions = {
+        val list = rememberLazyListState()
+        val away = rememberScrolledAway(list, 340.dp)
+        InnerPage(name, data, color, showTitle = false, list = list, actions = {
             RoundGlass(Icons.Pin, if (pin in data.user.pins) "Unpin" else "Pin", it, active = pin in data.user.pins) { store.togglePin(pin) }
         }) {
-            item("hero") {
+            still("hero") {
                 Box(Modifier.fillMaxWidth()) {
-                    Cover(artist.songs.first(), Artwork.FULL, Modifier.fillMaxWidth().aspectRatio(0.96f), 0.dp, false)
+                    Cover(artist.songs.first(), Artwork.FULL, Modifier.headCover(away).fillMaxWidth().aspectRatio(0.96f), 0.dp, false)
                     Box(Modifier.fillMaxWidth().aspectRatio(0.96f).background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to color)))
                     Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Label(name, Type.Hero.copy(fontSize = androidx.compose.ui.unit.TextUnit(42f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(46f, androidx.compose.ui.unit.TextUnitType.Sp)),
@@ -668,12 +712,13 @@ fun ArtistPage(name: String, data: PageData) {
                         Spacer(Modifier.height(14.dp))
                         Row(Modifier, Arrangement.spacedBy(22.dp)) {
                             SideButton(Icons.Shuffle) { play(artist.songs, shuffle = true) }
-                            Box(Modifier.size(66.dp).press { play(top) }.clip(Capsule()).background(Color.White), Alignment.Center) { Glyph(Icons.Play, 28.dp, color) }
+                            Box(Modifier.size(66.dp).press { play(top) }.clip(androidx.compose.foundation.shape.CircleShape).background(Color.White), Alignment.Center) { Glyph(Icons.Play, 28.dp, color) }
                             SideButton(Icons.Radio) { play((artist.songs + data.catalog.genres[artist.songs.first().genre].orEmpty()).distinct(), shuffle = true) }
                         }
                     }
                 }
             }
+            if (data.user.settings.online) item("online") { Box(Modifier.padding(horizontal = 4.dp)) { Entry("More on YouTube Music", "Every song, album and single of theirs") { data.nav.open(Route.OnlineArtistPage(name)) } } }
             item("top") { SectionTitle("Top Songs") }
             songRows(top.take(if (artist.albums.size > 1) 5 else top.size), data) { it.album }
             if (artist.albums.isNotEmpty()) {
@@ -686,149 +731,15 @@ fun ArtistPage(name: String, data: PageData) {
 
 @Composable
 private fun SideButton(icon: ImageVector, onClick: () -> Unit) =
-    Box(Modifier.size(44.dp).press(onClick = onClick).clip(Capsule()).background(Color.White.copy(alpha = 0.16f)).sheen(), Alignment.Center) { Glyph(icon, 19.dp, Color.White) }
+    Box(Modifier.size(44.dp).press(onClick = onClick).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White.copy(alpha = 0.16f)).sheen(), Alignment.Center) { Glyph(icon, 19.dp, Color.White) }
 
 // ---- Search ------------------------------------------------------------------
 
-private val Tiles = listOf(0xFFE3B505, 0xFFF2558C, 0xFF5E8BFF, 0xFFE0861A, 0xFF0DBB78, 0xFFF4602F, 0xFFE6317E, 0xFF9067E0, 0xFF18A5B8, 0xFFBEBB1F).map { Color(it) }
+internal val Tiles = listOf(0xFFE3B505, 0xFFF2558C, 0xFF5E8BFF, 0xFFE0861A, 0xFF0DBB78, 0xFFF4602F, 0xFFE6317E, 0xFF9067E0, 0xFF18A5B8, 0xFFBEBB1F).map { Color(it) }
 
 @Composable
-fun SearchPage(data: PageData) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val focus = LocalFocusManager.current
-    val catalog = data.catalog
-    val q = query.trim().lowercase()
-    val songs = remember(q, catalog) { if (q.isEmpty()) emptyList() else catalog.songs.filter { q in it.title.lowercase() || q in it.artist.lowercase() || q in it.album.lowercase() }.sortedBy { !it.title.lowercase().startsWith(q) }.take(80) }
-    val artists = remember(q, catalog) { if (q.isEmpty()) emptyList() else catalog.artists.filter { q in it.name.lowercase() }.take(8) }
-    val albums = remember(q, catalog) { if (q.isEmpty()) emptyList() else catalog.albums.filter { q in it.title.lowercase() }.take(12) }
-    val groups = remember(catalog) {
-        catalog.genres.entries.sortedByDescending { it.value.size }.map { (name, list) -> Triple(name, list, Route.GenrePage(name) as Route) }
-            .ifEmpty { catalog.artists.sortedByDescending { it.songs.size }.take(20).map { Triple(it.name, it.songs, Route.ArtistPage(it.name)) } }
-    }
-    // One online search, with a separate view for the phone’s library.
-    val any = data.user.settings.online
-    var where by rememberSaveable { mutableStateOf(if (any) 1 else 0) }
-    val sources = data.user.settings.sources.filter { it.on }
-    val jio = any && data.user.settings.jioSaavn
-    val online = where != 0 && any
-    val musicOnly = data.user.settings.musicOnly
-    var category by rememberSaveable { mutableStateOf(0) }
-    var lists by remember { mutableStateOf(emptyList<Pair<String,String>>()) }
-    androidx.compose.runtime.LaunchedEffect(musicOnly) { if (musicOnly && category == 2) category = 0 }
-    var named by remember { mutableStateOf(emptyList<com.halo.music.online.LinkedTrack>()) }
-    var starting by remember { mutableStateOf<com.halo.music.online.LinkedTrack?>(null) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var found by remember { mutableStateOf(emptyList<Song>()) }
-    var status by remember { mutableStateOf("") }
-    androidx.compose.runtime.LaunchedEffect(q, where, online, category, jio, musicOnly, sources) {
-        lists = emptyList()
-        found = emptyList()
-        named = emptyList()
-        status = "Search songs, artists and playlists."
-        if (!online || q.length < 2) return@LaunchedEffect
-        kotlinx.coroutines.delay(450)
-        status = "Searching…"
-        try {
-            val app = HaloApp.get()
-            when {
-                category == 1 || category == 2 && !musicOnly -> {
-                    val results = app.youtube.categories(q, category == 2)
-                    lists = results.second
-                    found = results.first
-                }
-                else -> {
-                    val results = app.youtube.combined(q, jio, app.sources)
-                    found = results.first
-                    named = results.second
-                }
-            }
-            if (found.isEmpty() && named.isEmpty()) status = "Nothing found."
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            android.util.Log.w("Search", "YouTube Music search failed", e)
-            status = "Search unavailable. Check your connection."
-        }
-    }
-    RootPage("Search", data) {
-        item("field") {
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().height(46.dp).clip(RoundedRectangle(13.dp)).background(palette.field).padding(horizontal = 12.dp), Arrangement.spacedBy(9.dp)) {
-                Glyph(Icons.Search, 19.dp, palette.dim)
-                BasicTextField(
-                    query, { query = it }, Modifier.weight(1f), textStyle = Type.Body.copy(color = palette.text), singleLine = true,
-                    cursorBrush = SolidColor(palette.accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                    decorationBox = { field -> if (query.isEmpty()) Label("Artists, Songs, Albums", Type.Body, palette.dim); field() },
-                )
-                if (query.isNotEmpty()) Box(Modifier.size(28.dp).clickable(null, null) { query = "" }, Alignment.Center) { Glyph(Icons.Close, 14.dp, palette.dim) }
-            }
-        }
-        if (any) item("where") {
-            GlassChoice(listOf(1 to "All", 0 to "My Music"), if (online) where else 0, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 40.dp) { where = it; category = 0 }
-        }
-        if (online) {
-            if (q.isNotEmpty()) item("filters") {
-                GlassChoice(listOfNotNull(0 to "Songs", 1 to "Playlists", (2 to "Videos").takeUnless { musicOnly }), category,
-                    Modifier.padding(horizontal = 20.dp, vertical = 4.dp), 38.dp) { category = it }
-            }
-            if (lists.isNotEmpty()) itemsIndexed(lists, key = { _, list -> list.second }) { _, list ->
-                Row(Modifier.fillMaxWidth().press { data.nav.open(Route.LinkPage(list.second)) }.padding(20.dp)) {
-                    Label(list.first, Type.Body, palette.text)
-                }
-            }
-            if (found.isNotEmpty()) itemsIndexed(found, key = { _, song -> "result-" + song.id }) { _, song ->
-                SongRow(song, { HaloApp.get().player.radio(song) }, { data.nav.sheet = Sheet.SongMenu(song) }, current = data.now.song?.id == song.id, playing = data.now.playing)
-            }
-            when {
-                named.isNotEmpty() -> itemsIndexed(named, key = { i, _ -> "js-$i" }) { _, track ->
-                    val song = remember(track) { HaloApp.get().youtube.online("js-${track.title}-${track.artist}", track.title, track.artist, track.durationMs, track.thumb) }
-                    Row(Modifier.fillMaxWidth().press {
-                        if (starting == null) scope.launch {
-                            focus.clearFocus()
-                            starting = track
-                            val said = try { if (HaloApp.get().playNamed(track)) null else "YouTube Music does not have this song" } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { com.halo.music.online.PlaylistLink.said(e) }
-                            starting = null
-                            if (said != null) android.widget.Toast.makeText(context, said, android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }.padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(12.dp)) {
-                        Cover(song, Artwork.THUMB, Modifier.size(48.dp), 7.dp)
-                        Column(Modifier.weight(1f)) { Label(track.title); Label(track.artist, Type.Callout, palette.dim) }
-                        if (starting === track) PlayingBars(true, palette.accent, Modifier.size(20.dp, 16.dp))
-                    }
-                }
-                found.isNotEmpty() || lists.isNotEmpty() -> Unit
-                else -> item("status") { Label(status, Type.Body, palette.dim, Modifier.fillMaxWidth().padding(50.dp), 3, TextAlign.Center) }
-            }
-        } else if (q.isEmpty()) {
-            itemsIndexed(groups.chunked(2)) { row, pair ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp), Arrangement.spacedBy(10.dp)) {
-                    pair.forEachIndexed { i, (name, list, route) -> SearchTile(name, list.first(), Tiles[(row * 2 + i) % Tiles.size], Modifier.weight(1f)) { data.nav.open(route) } }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
-        } else {
-            if (songs.isEmpty() && artists.isEmpty() && albums.isEmpty()) item("none") {
-                Column(Modifier.fillMaxWidth().padding(top = 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Label("No Results", Type.Title)
-                    Label("Nothing on this phone matches “${query.trim()}”.", Type.Body, palette.dim, Modifier.padding(horizontal = 40.dp, vertical = 6.dp), 2, TextAlign.Center)
-                }
-            }
-            if (artists.isNotEmpty()) item("artists") {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(14.dp)) {
-                    artists.forEach { a -> CoverCard(a.songs.first(), a.name, "", Modifier.width(88.dp), round = true) { focus.clearFocus(); data.nav.open(Route.ArtistPage(a.name)) } }
-                }
-            }
-            if (albums.isNotEmpty()) item("albums") { AlbumShelf(albums, data) }
-            if (songs.isNotEmpty()) item("gap") { Spacer(Modifier.height(10.dp)) }
-            songRows(songs, data)
-        }
-    }
-}
-
-@Composable
-private fun SearchTile(name: String, song: Song, color: Color, modifier: Modifier, onClick: () -> Unit) {
-    Box(modifier.aspectRatio(1.72f).press(onClick = onClick).clip(RoundedRectangle(10.dp)).background(color)) {
+internal fun SearchTile(name: String, song: Song, color: Color, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.aspectRatio(1.72f).press(onClick = onClick).clip(Round(10.dp)).background(color)) {
         // The cover leans out of the corner, washed in the tile's colour.
         Box(Modifier.align(Alignment.CenterEnd).padding(start = 40.dp).aspectRatio(1f).graphicsLayer { translationX = size.width * 0.16f; rotationZ = 14f }) {
             Cover(song, Artwork.CARD, Modifier.fillMaxSize(), 8.dp, false)
@@ -851,7 +762,7 @@ internal fun Entry(title: String, about: String, onClick: () -> Unit) {
 @Composable
 internal fun Group(title: String, content: @Composable () -> Unit) {
     Label(title, Type.Overline, palette.dim, Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp))
-    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp)).background(palette.card).padding(vertical = 5.dp)) { content() }
+    Column(Modifier.fillMaxWidth().clip(Round(20.dp)).background(palette.card).padding(vertical = 5.dp)) { content() }
 }
 
 @Composable

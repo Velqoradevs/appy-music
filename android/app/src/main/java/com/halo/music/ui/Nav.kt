@@ -13,6 +13,8 @@ sealed interface Route {
     data class Root(val tab: Tab) : Route
     data class AlbumPage(val id: Long) : Route
     data class ArtistPage(val name: String) : Route
+    /** An artist on YouTube Music, by [id] where it is known, or by a [video] of theirs, or by name. */
+    data class OnlineArtistPage(val name: String, val id: String? = null, val video: String? = null) : Route
     data class PlaylistPage(val id: Long) : Route
     data class GenrePage(val name: String) : Route
     /** A list of songs worked out from [kind], so it stays live while it is open. */
@@ -42,6 +44,8 @@ enum class SongKind(val title: String) { ALL("Songs"), ONLINE("YouTube Music"), 
 sealed interface Sheet {
     data class SongMenu(val song: Song, val queueUid: Long? = null, val playlist: Long? = null, val player: Boolean = false) : Sheet
     data object SleepTimer : Sheet
+    /** Whose page to open, of the several who made a song. */
+    data class Artists(val song: Song) : Sheet
     data class PickPlaylist(val songs: List<Long>) : Sheet
     data class NamePlaylist(val songs: List<Long>) : Sheet
 }
@@ -52,6 +56,8 @@ class Nav(startTab: Int = 0) {
         private set
     private val stacks = mutableStateMapOf<Tab, List<Route>>()
     var playerOpen by mutableStateOf(false)
+    /** The menu under the app, which the whole app is pushed aside for. */
+    var drawerOpen by mutableStateOf(false)
     var sheet by mutableStateOf<Sheet?>(null)
     /** Whether the last move went deeper, for the direction of the slide. */
     var forward = true
@@ -62,6 +68,7 @@ class Nav(startTab: Int = 0) {
 
     fun open(route: Route) {
         playerOpen = false
+        drawerOpen = false
         sheet = null
         if (route == this.route) return
         forward = true

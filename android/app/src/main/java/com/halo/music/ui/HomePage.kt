@@ -46,7 +46,6 @@ import com.halo.music.library.Catalog
 import com.halo.music.library.Song
 import com.halo.music.library.UserData
 import com.halo.music.library.rememberCoverColors
-import com.kyant.shapes.RoundedRectangle
 import kotlin.random.Random
 
 /** One tall card at the top of Home: why it is there, what it is, and what a tap does. */
@@ -94,7 +93,7 @@ fun HomePage(data: PageData) {
     val recent = remember(catalog, data.user.history, online) { data.user.history.mapNotNull { catalog.byId[it] }.filter { online || it.remoteId == null }.take(20) }
     val artists = remember(catalog, data.user.plays) { catalog.artists.sortedByDescending { a -> a.songs.sumOf { (data.user.plays[it.id] ?: 0) * 10 } + a.songs.size }.take(10) }
 
-    RootPage("Home", data, Icons.Person) {
+    RootPage("Home", data, Icons.Person, onRefresh = { freshen(app.homeFeed.takeIf { online }) }) {
         if (online && data.chosen.updateCheck) item("update") { UpdateCard(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
         if (!online && catalog.songs.isEmpty()) { item { EmptyLibrary(catalog.loaded, data) }; return@RootPage }
         if (picks.isEmpty() && online && feed.busy) { item("waiting") { Skeleton() }; return@RootPage }
@@ -102,7 +101,7 @@ fun HomePage(data: PageData) {
             Column {
                 SectionTitle("Top Picks for You")
                 val row = rememberLazyListState()
-                LazyRow(state = row, contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ShelfRow(row) {
                     itemsIndexed(picks, key = { i, it -> "$i ${it.title}" }) { index, it -> Box(Modifier.appear(index)) { PickCard(it, index, row) } }
                 }
             }
@@ -110,7 +109,7 @@ fun HomePage(data: PageData) {
         if (recent.isNotEmpty()) item("recent") {
             Column {
                 SectionTitle("Recently Played", { data.nav.open(Route.SongsPage(SongKind.RECENT)) })
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ShelfRow {
                     itemsIndexed(recent, key = { i, it -> "$i ${it.id}" }) { i, song ->
                         CoverCard(song, song.title, song.artist, Modifier.appear(i).width(158.dp), onLong = { data.nav.sheet = Sheet.SongMenu(song) }) { play(recent, i) }
                     }
@@ -121,7 +120,7 @@ fun HomePage(data: PageData) {
         if (artists.isNotEmpty()) item("artists") {
             Column {
                 SectionTitle(if (online) "Artists on This Phone" else "Artists You Have", { data.nav.open(Route.Artists) })
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                ShelfRow(gap = 14.dp) {
                     itemsIndexed(artists, key = { _, it -> it.name }) { i, artist -> CoverCard(artist.songs.first(), artist.name, "", Modifier.appear(i).width(118.dp), round = true) { data.nav.open(Route.ArtistPage(artist.name)) } }
                 }
             }
@@ -161,8 +160,8 @@ internal fun LazyListScope.feedShelves(shelves: List<Shelf>, feed: Feed.State, d
 
 @Composable
 private fun CoverShelf(items: List<FeedItem>, data: PageData, big: Boolean) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        itemsIndexed(items) { i, item -> CoverCard(item.picture(), item.title, item.subtitle, Modifier.appear(i).width(if (big) 216.dp else 158.dp)) { openItem(item, data) } }
+    ShelfRow {
+        itemsIndexed(items) { i, item -> CoverCard(item.picture(), item.title, item.subtitle, Modifier.appear(i).width(if (big) 216.dp else 158.dp), round = com.halo.music.account.isArtist(item.browseId)) { openItem(item, data) } }
     }
 }
 
@@ -186,7 +185,7 @@ private fun PickCard(pick: Pick, index: Int, row: LazyListState) {
     val calm = LocalCalm.current
     Column(Modifier.width(252.dp)) {
         Label(pick.reason, Type.Callout, palette.dim, Modifier.padding(bottom = 7.dp))
-        Column(Modifier.clip(RoundedRectangle(16.dp)).background(colors.base).press { pick.open() }) {
+        Column(Modifier.clip(Round(16.dp)).background(colors.base).press { pick.open() }) {
             Box(Modifier.fillMaxWidth().aspectRatio(1f).clipToBounds()) {
                 // The picture lags a little behind its card as the row moves, which gives it depth.
                 Box(Modifier.fillMaxSize().graphicsLayer {
@@ -216,7 +215,7 @@ internal fun Skeleton(short: Boolean = false) {
     val time = if (calm) null else frameSeconds()
     val pane = palette.field
     val glint = palette.text.copy(alpha = 0.07f)
-    @Composable fun Block(modifier: Modifier) = Box(modifier.clip(RoundedRectangle(12.dp)).background(pane))
+    @Composable fun Block(modifier: Modifier) = Box(modifier.clip(Round(12.dp)).background(pane))
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, top = 26.dp).clipToBounds().drawWithContent {
         drawContent()
         time?.let { val x = (it.value * 0.75f % 1.6f - 0.3f) * size.width; drawRect(Brush.linearGradient(listOf(Color.Transparent, glint, Color.Transparent), Offset(x - 160f, 0f), Offset(x + 160f, 90f))) }

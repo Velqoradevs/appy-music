@@ -83,11 +83,12 @@ class Downloads(private val context: Context, private val youtube: YouTubeMusic)
             while (true) try {
                 youtube.keep(song)
                 withContext(Dispatchers.IO) { HaloApp.get().artwork.keep(song) }
-                scope.launch { com.halo.music.ui.LyricsFinder.prepare(song, store.data.value.settings) }
+                scope.launch { try { com.halo.music.ui.LyricsFinder.prepare(song, store.data.value.settings) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Log.w(TAG, "No lyrics kept for ${song.title}", e) } }
                 _kept.update { it + song.id }
                 _state.update { it.copy(now = null, done = it.done + 1) }
                 break
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+                // Whatever went wrong: what is waiting is picked up at the next start, so a crash here would come back every time.
                 Log.w(TAG, "Could not keep ${song.title}", e)
                 // No network, or not the right one, stops every song alike. They stay in line for next time.
                 if (e is NeedsWifi || !youtube.connected()) {

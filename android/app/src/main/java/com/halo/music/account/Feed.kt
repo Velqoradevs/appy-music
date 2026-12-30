@@ -54,5 +54,13 @@ class Feed(private val scope: CoroutineScope, private val file: File, private va
         }
     }
 
+    /** Asks again and waits for the answer. Gives back what went wrong, if anything did. */
+    suspend fun again(): String? {
+        job?.join()
+        refresh(now = true)
+        job?.join()
+        return _state.value.trouble
+    }
+
     private companion object { const val FRESH = 30 * 60_000L }
 }

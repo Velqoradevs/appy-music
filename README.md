@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Velqoradevs/appy-music/releases/latest"><b>Download Appy Music 1.2.1</b></a> · <a href="https://velqoradevs.github.io/appy-music/"><b>Website</b></a>
+  <a href="https://github.com/Velqoradevs/appy-music/releases/latest"><b>Download Appy Music 1.2.2</b></a> · <a href="https://velqoradevs.github.io/appy-music/"><b>Website</b></a>
 </p>
 
 ## Screenshots
@@ -61,15 +61,15 @@ Everything is on the [releases page](https://github.com/Velqoradevs/appy-music/r
 
 | Your device | File | To install |
 |---|---|---|
-| **Android** 10 or newer, and **Android TV** | `AppyMusic-1.2.1-Android.apk` | Open the file and allow installing from it. Works on every phone, 32-bit ones too, and on a TV, where it opens made for the remote. On the TV, open `velqoradevs.github.io/appy-music/tv` in a web browser or in the Downloader app. |
-| **Android**, smaller download | `AppyMusic-1.2.1-Android-arm64.apk` | For most phones from the last few years. |
-| **iPhone**, iOS 18 or newer | `AppyMusic-1.2.1-iPhone.ipa` | See [On an iPhone](#on-an-iphone) below: Apple does not let an app be installed straight from a website. |
-| **Windows** 10 or 11 | `AppyMusic-1.2.1-Windows.exe` | Run it. Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*. |
-| **macOS**, Apple silicon | `AppyMusic-1.2.1-macOS-AppleSilicon.zip` | Unzip it and follow `READ ME FIRST.txt`. |
-| **macOS**, Intel | `AppyMusic-1.2.1-macOS-Intel.zip` | The same. |
-| **Linux**, KDE neon, Ubuntu 24.04 and Debian | `AppyMusic-1.2.1-Linux.deb` | `sudo apt install ./AppyMusic-1.2.1-Linux.deb` |
-| **Linux**, any system | `AppyMusic-1.2.1-Linux.AppImage` | Allow it to run (Properties, Permissions, or `chmod +x`), then open it. |
-| **Linux**, without packages | `AppyMusic-1.2.1-Linux.tar.gz` | Unpack it and run `appy-music`. |
+| **Android** 10 or newer, and **Android TV** | `AppyMusic-1.2.2-Android.apk` | Open the file and allow installing from it. Works on every phone, 32-bit ones too, and on a TV, where it opens made for the remote. On the TV, open `velqoradevs.github.io/appy-music/tv` in a web browser or in the Downloader app. |
+| **Android**, smaller download | `AppyMusic-1.2.2-Android-arm64.apk` | For most phones from the last few years. |
+| **iPhone**, iOS 18 or newer | `AppyMusic-1.2.2-iPhone.ipa` | See [On an iPhone](#on-an-iphone) below: Apple does not let an app be installed straight from a website. |
+| **Windows** 10 or 11 | `AppyMusic-1.2.2-Windows.exe` | Run it. Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*. |
+| **macOS**, Apple silicon | `AppyMusic-1.2.2-macOS-AppleSilicon.zip` | Unzip it and follow `READ ME FIRST.txt`. |
+| **macOS**, Intel | `AppyMusic-1.2.2-macOS-Intel.zip` | The same. |
+| **Linux**, KDE neon, Ubuntu 24.04 and Debian | `AppyMusic-1.2.2-Linux.deb` | `sudo apt install ./AppyMusic-1.2.2-Linux.deb` |
+| **Linux**, any system | `AppyMusic-1.2.2-Linux.AppImage` | Allow it to run (Properties, Permissions, or `chmod +x`), then open it. |
+| **Linux**, without packages | `AppyMusic-1.2.2-Linux.tar.gz` | Unpack it and run `appy-music`. |
 
 The Android app has been run on real phones, and its TV side on an emulator, not yet on a real TV. DAC output has not been tried with a real DAC. The Windows, macOS and Linux apps are installed and started automatically before they are published: on Windows, on Apple silicon and Intel Macs, on Ubuntu 24.04 and on KDE neon. Sound and sign-in have not been tried on a real Mac. The iPhone app is tested in Apple's simulator, not yet on a real iPhone, and playing YouTube Music songs there has not been tested. If something does not work, please [open an issue](https://github.com/Velqoradevs/appy-music/issues).
 
@@ -129,6 +129,8 @@ These steps come from each project's own guide in December 2026. Appy Music has 
 **On every device**
 - **Automix**: finds the tempo, beat, key and vocals of each song on your own device, then blends one into the next.
 - **YouTube Music**: search and play, with Google sign-in for your playlists and home feed. Make, fill and delete your account's playlists. On some networks YouTube only plays songs for people who are signed in.
+- **Search that knows whom you mean**: the artist first, with their picture, Shuffle, Mix and best songs, and a page of their own. Small spelling mistakes are forgiven.
+- **Put songs in your own order** by dragging them, in the queue and in playlists.
 - **Lossless**: your own FLAC files play as they are. Add your own music server to stream more.
 - **Lyrics** that follow the song word by word, from LRCLIB and several other providers, looked up ahead of time and kept.
 - **Ambient Mode**: the time, the cover and the words being sung, on a quiet screen. The sound runs around the cover in its own colours, and the cover moves with the beat.

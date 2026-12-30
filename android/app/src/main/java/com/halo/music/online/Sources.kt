@@ -99,6 +99,9 @@ class Sources(private val secure: SecureStore, private val list: () -> List<Musi
     fun coverUrl(ref: String): HttpURLConnection? = of(ref)?.let { (source, id) -> open(source, subsonicUrl(source, "getCoverArt", mapOf("id" to id, "size" to "1000"))) }
 
     /** Saves [remote] into [to]. [quality] is one of the levels in Settings; 3 asks for the original. */
+    /** Whether [remote] is on a source the listener still has. */
+    fun knows(remote: String) = of(remote) != null
+
     fun download(remote: String, quality: Int, to: File, losslessOnly: Boolean = false): Delivered {
         val (source, track) = of(remote) ?: throw IOException("Its source has been removed")
         val part = File(to.path + ".part")

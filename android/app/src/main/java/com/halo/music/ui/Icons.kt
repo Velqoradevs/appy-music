@@ -54,6 +54,7 @@ object Icons {
     val Back = icon("back", null, Line("M20,12 H4.600 M11,5.400 L4.400,12 L11,18.600", 2.200f))
     val Chevron = icon("chevron", null, Line("M9,5 L16,12 L9,19", 2.200f))
     val Plus = icon("plus", null, Line("M12,4.600 V19.400 M4.600,12 H19.400", 2.200f))
+    val Menu = icon("menu", null, Line("M4.600,8.400 H19.400 M4.600,15.600 H14.200", 2.200f))
     val Close = icon("close", null, Line("M6,6 L18,18 M18,6 L6,18", 2.200f))
     val Check = icon("check", null, Line("M5,12.600 L10,17.400 L19.200,7", 2.300f))
     val Person = icon("person", "M12,3.200 a4.400,4.400 0 1 1 -.01,0 Z M12,13.800 c5,0 8.400,2.600 8.400,5.600 c0,.900 -.700,1.400 -1.600,1.400 H5.200 c-.900,0 -1.600,-.500 -1.600,-1.400 c0,-3 3.400,-5.600 8.400,-5.600 Z")

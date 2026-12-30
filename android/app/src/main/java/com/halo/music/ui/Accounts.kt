@@ -41,19 +41,18 @@ import com.halo.music.account.SpotifyAccount
 import com.halo.music.account.SpotifyList
 import com.halo.music.library.Artwork
 import com.halo.music.library.Song
-import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** What a page loading from the network is up to. */
-private sealed interface Load<out T> {
+internal sealed interface Load<out T> {
     data object Busy : Load<Nothing>
     class Failed(val why: String) : Load<Nothing>
     class Done<T>(val value: T) : Load<T>
 }
 
 @Composable
-private fun <T> load(vararg keys: Any?, block: suspend () -> T): Load<T> {
+internal fun <T> load(vararg keys: Any?, block: suspend () -> T): Load<T> {
     var state by remember(*keys) { mutableStateOf<Load<T>>(Load.Busy) }
     LaunchedEffect(*keys) {
         state = try { Load.Done(block()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Load.Failed(e.message ?: "Something went wrong") }
@@ -63,7 +62,7 @@ private fun <T> load(vararg keys: Any?, block: suspend () -> T): Load<T> {
 
 @Composable
 private fun Field(value: String, hint: String, onChange: (String) -> Unit) = BasicTextField(
-    value, onChange, Modifier.fillMaxWidth().clip(RoundedRectangle(13.dp)).background(palette.text.copy(alpha = 0.08f)).padding(13.dp),
+    value, onChange, Modifier.fillMaxWidth().clip(Round(13.dp)).background(palette.text.copy(alpha = 0.08f)).padding(13.dp),
     textStyle = Type.Body.copy(color = palette.text), singleLine = true, cursorBrush = SolidColor(palette.accent),
     decorationBox = { field -> if (value.isEmpty()) Label(hint, Type.Body, palette.dim); field() },
 )
@@ -159,7 +158,7 @@ fun AccountsPage(data: PageData) {
 internal fun FeedItem.picture(): Song = song ?: HaloApp.get().youtube.online("pic-${browseId}", title, "", 0, thumb)
 
 internal fun openItem(item: FeedItem, data: PageData) {
-    if (item.song != null) HaloApp.get().player.radio(item.song) else item.browseId?.let { data.nav.open(Route.YouTubeList(it, item.title)) }
+    if (item.song != null) HaloApp.get().player.radio(item.song) else item.browseId?.let { data.nav.open(if (com.halo.music.account.isArtist(it)) Route.OnlineArtistPage(item.title, it) else Route.YouTubeList(it, item.title)) }
 }
 
 /** One change to the account at a time, and what came of it. */
@@ -187,7 +186,7 @@ fun YouTubePlaylistsPage(data: PageData) {
     var name by remember { mutableStateOf("") }
     val change = rememberChange()
     val lists = load(turn) { HaloApp.get().google.playlists() }
-    InnerPage("YT Music Playlists", data) {
+    InnerPage("YT Music Playlists", data, onRefresh = { turn++ }) {
         item("new") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp)) {
                 Field(name, "New private playlist") { name = it.take(100) }
@@ -222,7 +221,7 @@ fun YouTubeListPage(id: String, title: String, data: PageData) {
     val session by HaloApp.get().google.session.collectAsState()
     val current = data.now.song?.remoteId?.takeUnless(com.halo.music.online.Sources::isSource)?.takeIf { it.length == 11 }
     val songs = load(id, turn) { HaloApp.get().google.songs(id) }
-    InnerPage(title, data) {
+    InnerPage(title, data, onRefresh = { turn++ }) {
         if (session != null && com.halo.music.account.ownList(id)) item("own") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp)) {
                 if (asking) {
@@ -278,7 +277,7 @@ fun SpotifyPage(data: PageData) {
 }
 
 @Composable
-private fun Waiting() = Box(Modifier.fillMaxWidth().padding(60.dp), Alignment.Center) { PlayingBars(true, palette.dim, Modifier.size(34.dp, 26.dp)) }
+internal fun Waiting() = Box(Modifier.fillMaxWidth().padding(60.dp), Alignment.Center) { PlayingBars(true, palette.dim, Modifier.size(34.dp, 26.dp)) }
 
 @Composable
-private fun Trouble(text: String) = Label(text, Type.Body, palette.dim, Modifier.fillMaxWidth().padding(40.dp), 5, TextAlign.Center)
+internal fun Trouble(text: String) = Label(text, Type.Body, palette.dim, Modifier.fillMaxWidth().padding(40.dp), 5, TextAlign.Center)

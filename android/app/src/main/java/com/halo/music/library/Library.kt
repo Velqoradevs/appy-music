@@ -78,6 +78,9 @@ class Library(private val context: Context, private val scope: CoroutineScope, p
         override fun onChange(selfChange: Boolean) = refresh(settleMs = 1_500)
     }
 
+    /** Looks through the phone again, and waits until that is done. */
+    suspend fun rescan() { refresh(); job?.join() }
+
     fun refresh(settleMs: Long = 0) {
         if (!observing) {
             observing = runCatching {

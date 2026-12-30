@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import com.halo.music.HaloApp
 import com.halo.music.library.GlassLook
 import com.halo.music.player.Dac
-import com.kyant.shapes.RoundedRectangle
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,7 +43,7 @@ private fun LazyListScope.part(key: String, content: @Composable () -> Unit) = i
 @Composable
 private fun Place(icon: ImageVector, title: String, value: String = "", onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().press(onClick = onClick).padding(horizontal = 14.dp).height(50.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
-        Box(Modifier.size(30.dp).clip(RoundedRectangle(9.dp)).background(palette.text.copy(alpha = 0.09f)), Alignment.Center) { Glyph(icon, 17.dp, palette.accent) }
+        Box(Modifier.size(30.dp).clip(Round(9.dp)).background(palette.text.copy(alpha = 0.09f)), Alignment.Center) { Glyph(icon, 17.dp, palette.accent) }
         Label(title, modifier = Modifier.weight(1f))
         if (value.isNotEmpty()) Label(value, Type.Callout, palette.dim)
         Glyph(Icons.Chevron, 14.dp, palette.dim)
@@ -298,8 +297,8 @@ private fun IconPart(data: PageData) {
                         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                             row.forEach { choice ->
                                 Column(Modifier.press { AppIcon.use(context, choice); icon = choice }, Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
-                                    Box(Modifier.size(64.dp).clip(RoundedRectangle(17.dp)).background(if (icon == choice) palette.accent else palette.line).padding(if (icon == choice) 3.dp else 1.dp)) {
-                                        IconArt(choice, Modifier.fillMaxSize().clip(RoundedRectangle(if (icon == choice) 14.dp else 16.dp)))
+                                    Box(Modifier.size(64.dp).clip(Round(17.dp)).background(if (icon == choice) palette.accent else palette.line).padding(if (icon == choice) 3.dp else 1.dp)) {
+                                        IconArt(choice, Modifier.fillMaxSize().clip(Round(if (icon == choice) 14.dp else 16.dp)))
                                     }
                                     Label(choice.title, Type.Caption, if (icon == choice) palette.text else palette.dim)
                                 }
@@ -355,6 +354,7 @@ private fun PerformancePart(data: PageData) {
                 Toggle("Liquid Glass", "Off, bars, buttons and menus are solid.", s.glassMode != 2) { v -> edit { it.withGlass(v) } }
                 if (s.glassMode != 2) Choice("Glass Detail", listOf(0 to "Full", 3 to "Optimised", 1 to "Light"), s.glassMode) { v -> edit { it.copy(glassMode = v) } }
                 Toggle("Soft Edges", "Pages blur as they slide under the title, the tab bar and menus.", s.blurEdges) { v -> edit { it.copy(blurEdges = v) } }
+                Toggle("Scroll Motion", "Titles, covers and rows shrink, fade and go soft as you scroll past them.", s.scrollMotion) { v -> edit { it.copy(scrollMotion = v) } }
                 Toggle("Animations", "Pages slide and cards rise into place.", !s.reduceMotion) { v -> edit { it.copy(reduceMotion = !v) } }
                 Toggle("Moving Background", "The colours behind the player drift.", s.movingBackdrop) { v -> edit { it.copy(movingBackdrop = v) } }
                 Toggle("Beat Pulse", "The cover moves with the beat Automix found.", s.beatPulse) { v -> edit { it.copy(beatPulse = v) } }

@@ -63,7 +63,6 @@ import com.halo.music.library.Artwork
 import com.halo.music.library.Song
 import com.halo.music.library.rememberCover
 import com.halo.music.library.rememberCoverColors
-import com.kyant.shapes.RoundedRectangle
 
 @Composable
 fun Label(
@@ -118,7 +117,7 @@ fun Modifier.press(onLong: (() -> Unit)? = null, onClick: () -> Unit): Modifier 
 @Composable
 fun Cover(song: Song?, px: Int, modifier: Modifier = Modifier, corner: Dp = 8.dp, border: Boolean = true) {
     val cover by rememberCover(song, px)
-    val shape = remember(corner) { RoundedRectangle(corner) }
+    val shape = remember(corner) { Round(corner) }
     val hairline = if (palette.dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
     Box(modifier.clip(shape)) {
         val image = cover
@@ -202,7 +201,7 @@ fun SongRow(
             Box(Modifier.padding(end = 12.dp).size(48.dp), Alignment.Center) {
                 Cover(song, Artwork.THUMB, Modifier.fillMaxSize(), 7.dp)
                 if (current) {
-                    Box(Modifier.fillMaxSize().clip(RoundedRectangle(7.dp)).background(Color.Black.copy(alpha = 0.5f)))
+                    Box(Modifier.fillMaxSize().clip(Round(7.dp)).background(Color.Black.copy(alpha = 0.5f)))
                     PlayingBars(playing, Color.White, Modifier.size(20.dp, 16.dp))
                 }
             }

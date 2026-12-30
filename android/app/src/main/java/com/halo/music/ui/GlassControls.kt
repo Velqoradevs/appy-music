@@ -162,7 +162,7 @@ fun GlassChoice(options: List<Pair<Int, String>>, value: Int, modifier: Modifier
     BoxWithConstraints(modifier.fillMaxWidth().height(height).slides(slide, options.size, { it * last / options.size }, { choose((it * options.size).toInt()) }) { choose((it * last).roundToInt()) }) {
         val width = maxWidth / options.size
         val px = with(LocalDensity.current) { width.toPx() }
-        Box(Modifier.fillMaxSize().clip(Capsule()).background(solid).background(track)) {
+        Box(Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.CircleShape).background(solid).background(track)) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 options.forEachIndexed { i, (_, name) ->
                     Box(Modifier.weight(1f).semantics { role = Role.RadioButton; stateDescription = if (i == chosen) "Selected" else ""; onClick { choose(i); true } }, Alignment.Center) {
@@ -172,7 +172,7 @@ fun GlassChoice(options: List<Pair<Int, String>>, value: Int, modifier: Modifier
             }
         }
         if (chosen >= 0) Box(Modifier.graphicsLayer { translationX = slide.at.value * px * last; val s = 1f - 0.03f * slide.lift.value; scaleX = s; scaleY = s }
-            .width(width).fillMaxHeight().padding(3.dp).clip(Capsule()).background(palette.text.copy(alpha = 0.16f)))
+            .width(width).fillMaxHeight().padding(3.dp).clip(androidx.compose.foundation.shape.CircleShape).background(palette.text.copy(alpha = 0.16f)))
     }
 }
 
@@ -192,13 +192,13 @@ fun GlassSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
     val room = with(LocalDensity.current) { 22.dp.toPx() }
     Box(Modifier.size(62.dp, 30.dp).slides(slide, Unit, { room }, { set(!on) }) { set(it > 0.5f) }
         .semantics { role = Role.Switch; stateDescription = if (on) "On" else "Off"; onClick { set(!on); true } }) {
-        Box(Modifier.fillMaxSize().layerBackdrop(back).clip(Capsule()).drawBehind { drawRect(lerp(off, lit, slide.at.value.coerceIn(0f, 1f))) }.sheen(0.7f))
+        Box(Modifier.fillMaxSize().layerBackdrop(back).clip(androidx.compose.foundation.shape.CircleShape).drawBehind { drawRect(lerp(off, lit, slide.at.value.coerceIn(0f, 1f))) }.sheen(0.7f))
         // Clear glass even at rest: the track's colour shows through it, under a sheen and a lit rim.
         Thumb(slide, back, Color.White.copy(alpha = 0.34f), Modifier.padding(3.dp).graphicsLayer { translationX = room * slide.at.value }.size(34.dp, 24.dp), grow = 0.42f, always = 0.8f)
         Box(Modifier.padding(3.dp).graphicsLayer {
             translationX = room * slide.at.value
             val s = 1f + 0.42f * slide.lift.value; scaleX = s; scaleY = s
-        }.size(34.dp, 24.dp).clip(Capsule()).sheen(1.5f))
+        }.size(34.dp, 24.dp).clip(androidx.compose.foundation.shape.CircleShape).sheen(1.5f))
     }
 }
 
@@ -283,7 +283,7 @@ fun ColorEditor(data: PageData) {
                     val on = custom == paints
                     val base = Color((paints["page"] ?: 0xFF1C1C1E).toInt())
                     Column(Modifier.weight(1f).press { store.settings { it.copy(paints = paints) } }, Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally) {
-                        Row(Modifier.fillMaxWidth().height(40.dp).clip(Capsule()).background(base).sheen(if (on) 1.6f else 0.8f), Arrangement.Center, Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().height(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(base).sheen(if (on) 1.6f else 0.8f), Arrangement.Center, Alignment.CenterVertically) {
                             Box(Modifier.size(16.dp).clip(CircleShape).background(Color((paints["accent"] ?: 0xFFFF2D55).toInt())))
                         }
                         Label(name, Type.Caption, if (on) palette.text else palette.dim)

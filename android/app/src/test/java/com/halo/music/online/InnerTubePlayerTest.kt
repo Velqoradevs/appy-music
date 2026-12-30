@@ -49,40 +49,53 @@ class InnerTubePlayerTest {
         assertNull(PlayerDecoder.nameIn("nothing here"))
     }
 
-    @Test fun refreshesExpiredAddressBeforeFallingBack() = runBlocking {
-        val fresh = audio.copy(url = "https://audio.googlevideo.com/two")
-        val addresses = listOf(audio, fresh).iterator()
-        val result = fetchAudio({ addresses.next() }, { error("Unexpected extraction") }) {
-            if (it == audio) throw IOException("HTTP 403")
-        }
-        assertEquals(fresh, result)
+    private fun routes(vararg asks: suspend () -> AudioAddress?) = asks.map { AudioRoute(4, ask = it) }
+
+    @Test fun asksAgainWhenAnAddressIsRefused() = runBlocking {
+        val given = (1..4).map { audio.copy(url = "https://audio.googlevideo.com/$it") }.iterator()
+        val got = fetchAudio(routes({ given.next() }, { error("Not needed") })) { if (!it.url.endsWith("/4")) throw IOException("HTTP 403") }
+        assertEquals("https://audio.googlevideo.com/4", got.url)
     }
 
-    @Test fun usesExtractorForUnsupportedFormats() = runBlocking {
-        assertEquals(audio, fetchAudio({ null }, { audio }) {})
+    @Test fun goesOnToTheNextRoute() = runBlocking {
+        val other = audio.copy(url = "https://audio.googlevideo.com/other")
+        assertEquals(other, fetchAudio(routes({ audio }, { other })) { if (it == audio) throw IOException("HTTP 403") })
+        assertEquals(audio, fetchAudio(routes({ null }, { audio })) {})
+        // What the extractor throws is not an IOException.
+        assertEquals(audio, fetchAudio(routes({ throw IllegalStateException("page not read") }, { audio })) {})
     }
 
-    /** What YouTube Music really answers a signed-out phone, for any song. */
-    @Test fun unplayableReplyIsLeftToTheExtractor() = runBlocking {
+    /** What YouTube Music may answer a signed-out phone, for any song. */
+    @Test fun unplayableReplyIsLeftToTheNextRoute() = runBlocking {
         val reply = Json.parseToJsonElement("""{"playabilityStatus":{"status":"UNPLAYABLE","reason":"The page needs to be reloaded."}}""").jsonObject
-        assertEquals(audio, fetchAudio({ playerAudio(reply, id, 170) }, { audio }) {})
+        assertEquals(audio, fetchAudio(routes({ playerAudio(reply, id, 170) }, { audio })) {})
     }
 
-    @Test fun failedRequestIsLeftToTheExtractor() = runBlocking {
+    @Test fun aRefusalIsNotAskedAgainAndIsWhatTheListenerHears() = runBlocking {
+        val denial = Json.parseToJsonElement("""{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}""").jsonObject
         var asked = 0
-        assertEquals(audio, fetchAudio({ asked++; throw IOException("YouTube Music answered 400") }, { audio }) {})
+        assertFailsWith<PlaybackDenied> { fetchAudio(routes({ asked++; playerAudio(denial, id, 170) }, { audio })) { throw IOException("HTTP 403") } }
         assertEquals(1, asked)
     }
 
-    @Test fun respectsRefusalAndRateLimit() = runBlocking {
-        val denial = Json.parseToJsonElement("""{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}""").jsonObject
-        assertFailsWith<PlaybackDenied> {
-            fetchAudio({ playerAudio(denial, id, 170) }, { error("Unexpected extraction") }) {}
-        }
-        var requests = 0
-        assertFailsWith<IOException> {
-            fetchAudio({ requests++; audio }, { error("Unexpected extraction") }) { throw IOException("HTTP 429") }
-        }
-        assertEquals(1, requests)
+    @Test fun stopsAtARateLimit() = runBlocking {
+        var asked = 0
+        assertFailsWith<IOException> { fetchAudio(routes({ asked++; audio }, { error("Not asked") })) { throw IOException("HTTP 429") } }
+        assertEquals(1, asked)
+    }
+
+    @Test fun continuesOnlyTheSameRecording() {
+        val one = audio.copy(bytes = 500, itag = 251)
+        assertEquals(true, one.copy(url = "https://audio.googlevideo.com/two").continues(one))
+        assertEquals(false, one.copy(bytes = 501).continues(one))
+        assertEquals(false, one.copy(itag = 140).continues(one))
+        assertEquals(false, audio.continues(audio))
+    }
+
+    /** Android 12 and older have no Collectors.toUnmodifiableList(): the build takes it out of the extractor. */
+    @Test fun extractorRunsOnOlderAndroids() {
+        val file = "org/schabi/newpipe/extractor/services/youtube/YoutubeParsingHelper.class"
+        val text = String(javaClass.classLoader!!.getResourceAsStream(file)!!.readBytes(), Charsets.ISO_8859_1)
+        assertEquals(false, "toUnmodifiableList" in text)
     }
 }

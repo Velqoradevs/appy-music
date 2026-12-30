@@ -80,7 +80,6 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
-import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.launch
 
@@ -92,10 +91,11 @@ fun Root(nav: Nav, user: com.halo.music.library.UserData, chosen: com.halo.music
     val data = PageData(catalog, user, now, nav, chosen)
     val scope = rememberCoroutineScope()
 
-    BackHandler(nav.playerOpen || nav.sheet != null || nav.stack.size > 1 || nav.tab != Tab.HOME) {
+    BackHandler(nav.drawerOpen || nav.playerOpen || nav.sheet != null || nav.stack.size > 1 || nav.tab != Tab.HOME) {
         when {
             nav.sheet != null -> nav.sheet = null
             nav.playerOpen -> nav.playerOpen = false
+            nav.drawerOpen -> nav.drawerOpen = false
             !nav.back() -> nav.select(Tab.HOME)
         }
     }
@@ -105,6 +105,11 @@ fun Root(nav: Nav, user: com.halo.music.library.UserData, chosen: com.halo.music
     val pages = rememberLayerBackdrop()
     BoxWithConstraints(Modifier.fillMaxSize().background(palette.page)) {
         val height = constraints.maxHeight.toFloat()
+        val width = constraints.maxWidth.toFloat()
+        val drawer = rememberPushDrawer(nav)
+        // Felt on a layer that stays put: on the page itself, which moves with the finger, the finger would seem to stand still.
+        Box(Modifier.fillMaxSize().drawerSwipe(drawer, width, nav.drawerOpen || nav.route is Route.Root && !nav.playerOpen && nav.sheet == null)) {
+        if (drawer.shows) DrawerMenu(drawer, data)
         // 0: the player fills the screen. 1: it is down in the dock.
         val down = remember { Animatable(1f) }
         var flick by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
@@ -119,7 +124,7 @@ fun Root(nav: Nav, user: com.halo.music.library.UserData, chosen: com.halo.music
         // Recorded only while a sheet needs it: a second copy of the whole screen is not free.
         val covered = nav.sheet != null
         val soft by androidx.compose.animation.core.animateFloatAsState(if (covered && LocalBlurEdges.current && LocalGlass.current.mode != GlassMode.OFF) 1f else 0f, tween(260))
-        Box(Modifier.fillMaxSize().then(if (soft > 0.02f) Modifier.blur((13 * soft).dp) else Modifier).then(if (covered && LocalGlass.current.mode != GlassMode.OFF) Modifier.layerBackdrop(everything) else Modifier)) {
+        Box(Modifier.fillMaxSize().pushedBy(drawer).then(if (soft > 0.02f) Modifier.blur((13 * soft).dp) else Modifier).then(if (covered && LocalGlass.current.mode != GlassMode.OFF) Modifier.layerBackdrop(everything) else Modifier)) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (down.value < 0.002f) 0f else 1f }.recordFor(pages, user.settings.glassMode != 2 && (user.settings.dock == 0 || user.settings.dock == 4 || user.settings.dock == 2)).background(palette.page).graphicsLayer {
                 val back = 1f - down.value.coerceIn(0f, 1f)
                 scaleX = 1f - 0.06f * back; scaleY = 1f - 0.06f * back
@@ -143,7 +148,7 @@ fun Root(nav: Nav, user: com.halo.music.library.UserData, chosen: com.halo.music
                 Box(Modifier.fillMaxSize().layout { it, limits -> val page = it.measure(limits); layout(page.width, page.height) { if (up.value) page.place(0, 0) } }.graphicsLayer {
                     translationY = height * down.value.coerceAtLeast(0f)
                     clip = true
-                    shape = RoundedRectangle((38 * (down.value * 12).coerceIn(0f, 1f)).dp)
+                    shape = Round((38 * (down.value * 12).coerceIn(0f, 1f)).dp)
                 }) {
                     NowPlayingScreen(
                         data,
@@ -157,6 +162,8 @@ fun Root(nav: Nav, user: com.halo.music.library.UserData, chosen: com.halo.music
                 FlyingCover(now.song!!, flight)
                 }
             }
+            PushedCover(drawer) { nav.drawerOpen = false }
+        }
         }
         Sheets(data, everything)
         AmbientHost(data)
@@ -202,6 +209,7 @@ private fun Pages(data: PageData) {
                 }
                 is Route.AlbumPage -> AlbumPage(route.id, data)
                 is Route.ArtistPage -> ArtistPage(route.name, data)
+                is Route.OnlineArtistPage -> OnlineArtistPage(route.name, route.id, route.video, data)
                 is Route.PlaylistPage -> PlaylistPage(route.id, data)
                 is Route.GenrePage -> GenrePage(route.name, data)
                 is Route.SongsPage -> SongsPage(route.kind, data)
@@ -311,7 +319,7 @@ private fun NormalBar(data: PageData, backdrop: Backdrop, modifier: Modifier) {
 private fun PillBar(data: PageData, backdrop: Backdrop, modifier: Modifier) {
     val nav = data.nav
     val page = palette.page
-    val pill = Modifier.fillMaxWidth().clip(Capsule()).background(palette.line).padding(0.7.dp).clip(Capsule()).background(palette.card)
+    val pill = Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.CircleShape).background(palette.line).padding(0.7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(palette.card)
     Column(
         modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(page.copy(alpha = 0f), page.copy(alpha = 0.85f))))
             .navigationBarsPadding().padding(start = 21.dp, end = 21.dp, top = 30.dp, bottom = 8.dp),
@@ -324,7 +332,7 @@ private fun PillBar(data: PageData, backdrop: Backdrop, modifier: Modifier) {
                 val color by androidx.compose.animation.animateColorAsState(if (on) palette.accent else palette.dim, tween(180))
                 val under by androidx.compose.animation.animateColorAsState(if (on) palette.text.copy(alpha = 0.10f) else Color.Transparent, tween(180))
                 Column(
-                    Modifier.weight(1f).height(54.dp).clip(Capsule()).background(under)
+                    Modifier.weight(1f).height(54.dp).clip(androidx.compose.foundation.shape.CircleShape).background(under)
                         .press { if (on) nav.toRoot() else nav.select(Tab.entries[index]) }.semantics { contentDescription = name },
                     Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
                 ) {
@@ -404,6 +412,7 @@ private fun Sheets(data: PageData, backdrop: Backdrop) {
                     is Sheet.PickPlaylist -> PickPlaylist(sheet, data)
                     is Sheet.NamePlaylist -> NamePlaylist(sheet, data)
                     Sheet.SleepTimer -> SleepSheet(data)
+                    is Sheet.Artists -> ArtistsSheet(sheet.song, data)
                     null -> Unit
                 }
             }
@@ -412,7 +421,7 @@ private fun Sheets(data: PageData, backdrop: Backdrop) {
 }
 
 @Composable
-private fun MenuItem(icon: ImageVector, text: String, onClick: () -> Unit) {
+internal fun MenuItem(icon: ImageVector, text: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(null, null, onClick = onClick).padding(horizontal = 22.dp).height(48.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         Glyph(icon, 21.dp)
         Label(text)
@@ -459,7 +468,7 @@ private fun SongMenu(sheet: Sheet.SongMenu, data: PageData) {
         else MenuItem(Icons.Video, "Choose a Canvas Video") { pick.launch(arrayOf("video/*")) }
     }
     if (song.remoteId == null) MenuItem(Icons.Album, "Go to Album", then { nav.open(Route.AlbumPage(song.albumId)) })
-    if (song.artist in data.catalog.artistByName) MenuItem(Icons.Person, "Go to Artist", then { nav.open(Route.ArtistPage(song.artist)) })
+    if (hasArtist(song, data)) MenuItem(Icons.Person, "Go to Artist", then { openArtist(song, data) })
     if (song.remoteId != null) {
         val downloads = HaloApp.get().downloads
         val kept by downloads.kept.collectAsState()
@@ -491,7 +500,7 @@ private fun NamePlaylist(sheet: Sheet.NamePlaylist, data: PageData) {
     Column(Modifier.padding(horizontal = 22.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp)) {
         Label("New Playlist", Type.Headline)
         BasicTextField(
-            name, { name = it.take(60) }, Modifier.fillMaxWidth().focusRequester(focus).clip(RoundedRectangle(14.dp)).background(palette.text.copy(alpha = 0.09f)).padding(14.dp),
+            name, { name = it.take(60) }, Modifier.fillMaxWidth().focusRequester(focus).clip(Round(14.dp)).background(palette.text.copy(alpha = 0.09f)).padding(14.dp),
             textStyle = Type.Body.copy(color = palette.text), singleLine = true, cursorBrush = SolidColor(palette.accent),
             decorationBox = { field -> if (name.isEmpty()) Label("Playlist name", Type.Body, palette.dim); field() },
         )

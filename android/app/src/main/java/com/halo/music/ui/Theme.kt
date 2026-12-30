@@ -86,7 +86,7 @@ fun HaloTheme(settings: Settings, stain: Color?, accent: Color? = null, content:
     val mode = when { settings.glassMode == 2 -> GlassMode.OFF; settings.glassMode == 1 -> GlassMode.LIGHT; settings.glassMode == 3 -> GlassMode.OPTIMISED; else -> GlassMode.FULL }
     val light = rememberRimLight(look.tilt && mode == GlassMode.FULL)
     val glass = remember(colors, look, stain, pane, mode) { AdaptiveGlass(!colors.dark, colors.accent, look, stain, light, pane, mode) }
-    CompositionLocalProvider(LocalPalette provides colors, LocalGlass provides glass, LocalCalm provides settings.reduceMotion, LocalBlurEdges provides settings.blurEdges, content = content)
+    CompositionLocalProvider(LocalPalette provides colors, LocalGlass provides glass, LocalCalm provides settings.reduceMotion, LocalBlurEdges provides settings.blurEdges, LocalScrollMotion provides settings.scrollMotion, content = content)
 }
 
 /** A page laid on artwork colour is always dark, whatever the phone is set to. */

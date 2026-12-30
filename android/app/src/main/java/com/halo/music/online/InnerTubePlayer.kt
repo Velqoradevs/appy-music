@@ -8,7 +8,10 @@ import java.io.IOException
 import java.net.URI
 
 /** Where a song's sound is. With a [cipher], [url] is not usable until that has been read. */
-internal data class AudioAddress(val url: String, val kbps: Int, val bytes: Long? = null, val cipher: String? = null)
+internal data class AudioAddress(val url: String, val kbps: Int, val bytes: Long? = null, val cipher: String? = null, val itag: Int = 0) {
+    /** The same recording in the same format, so what has arrived of one is the start of the other. */
+    fun continues(other: AudioAddress?) = other != null && itag > 0 && itag == other.itag && bytes != null && bytes == other.bytes
+}
 
 internal class PlaybackDenied(message: String) : IOException(message)
 
@@ -34,38 +37,48 @@ internal fun playerAudio(reply: JsonObject, id: String, ceiling: Int): AudioAddr
         val rate = (format.text("averageBitrate") ?: format.text("bitrate"))?.toIntOrNull() ?: return@mapNotNull null
         if (rate < 1000) return@mapNotNull null
         val bytes = format.text("contentLength")?.toLongOrNull()?.takeIf { it > 0 }
-        AudioAddress(url, rate / 1000, bytes, cipher)
+        AudioAddress(url, rate / 1000, bytes, cipher, format.text("itag")?.toIntOrNull() ?: 0)
     }
     return YouTubeMusic.withinRate(audio, ceiling) { it.kbps }
 }
 
 internal fun isAudioHost(url: String): Boolean = runCatching { URI(url) }.getOrNull()?.let { it.scheme == "https" && it.host?.endsWith(".googlevideo.com") == true && it.userInfo == null } == true
 
-/** Refresh a stale address once. Never retry a refusal or a rate limit through a different client. */
-internal suspend fun fetchAudio(
-    resolve: suspend () -> AudioAddress?,
-    extract: () -> AudioAddress,
-    transfer: suspend (AudioAddress) -> Unit,
-): AudioAddress {
-    var usePlayer = true
-    for (attempt in 1..3) {
-        var resolving = true
+/** One way to a song's address, and how often it is worth asking. [ask] gives null when this way has nothing for the song. */
+internal class AudioRoute(val tries: Int, val refused: () -> Unit = {}, val ask: suspend () -> AudioAddress?)
+
+private fun Throwable.said() = generateSequence(this) { it.cause }.take(8).joinToString(" ") { "${it.javaClass.simpleName} ${it.message.orEmpty()}" }
+
+/** YouTube has had enough of this phone for now. Asking on would only make it longer. */
+internal fun limited(e: Throwable) = e.said().let { "HTTP 429" in it || it.contains("ReCaptcha", true) }
+
+/** An answer about the song or the network, which will be the same a second later. */
+internal fun settled(e: Throwable) = e is PlaybackDenied || Regex("""SignInConfirmNotBot|temporarily blocked|AgeRestricted|GeographicRestriction|UnsupportedContentInCountry|PaidContent|PrivateContent|MusicPremium|AccountTerminated""", RegexOption.IGNORE_CASE).containsMatchIn(e.said())
+
+/**
+ * Goes along [routes] until a song has arrived. YouTube gives out addresses that it then refuses, some at once and some after
+ * the first megabyte. A refused one stays refused, but the next one asked for is as likely to work as any, so it is asked for again.
+ */
+internal suspend fun fetchAudio(routes: List<AudioRoute>, transfer: suspend (AudioAddress) -> Unit): AudioAddress {
+    var trouble: Exception? = null
+    // Being asked to sign in is something the listener can act on, so it is not covered up by what fails after it.
+    fun note(e: Exception) { if (trouble?.let(::settled) != true) trouble = e }
+    for (route in routes) for (attempt in 1..route.tries) {
+        val address = try { route.ask() ?: break } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            if (limited(e)) throw e
+            note(e)
+            if (settled(e)) break
+            if (attempt < route.tries) kotlinx.coroutines.delay(500L * attempt)
+            continue
+        }
         try {
-            val direct = if (usePlayer) resolve() else null
-            usePlayer = direct != null
-            val stream = direct ?: extract()
-            resolving = false
-            transfer(stream)
-            return stream
+            transfer(address)
+            return address
         } catch (e: IOException) {
-            val reason = e.message.orEmpty()
-            if (e is PlaybackDenied || reason.contains("429") || reason.contains("temporarily blocked", true) ||
-                reason.contains("sign in", true) || resolving && ("403" in reason || "401" in reason) ||
-                attempt == 3) throw e
-            // An address that could not be had here is left to the extractor. One that went stale is asked for once more.
-            if (resolving || attempt == 2) usePlayer = false
-            kotlinx.coroutines.delay(700L * attempt)
+            if (limited(e)) throw e
+            note(e)
+            route.refused()
         }
     }
-    error("Unreachable")
+    throw trouble ?: IOException("No audio for this song")
 }

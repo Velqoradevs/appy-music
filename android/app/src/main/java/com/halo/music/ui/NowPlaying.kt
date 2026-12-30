@@ -111,8 +111,6 @@ import com.halo.music.player.MixView
 import com.halo.music.player.Repeat
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.shapes.Capsule
-import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -185,7 +183,7 @@ fun NowPlayingScreen(data: PageData, onDrag: (Float) -> Unit, onDragEnd: (Float)
             turn.ready = plain && still
         }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.zIndex(1f).padding(top = 6.dp, bottom = 4.dp).size(38.dp, 5.dp).clip(Capsule()).background(Color.White.copy(alpha = 0.4f)))
+            Box(Modifier.zIndex(1f).padding(top = 6.dp, bottom = 4.dp).size(38.dp, 5.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White.copy(alpha = 0.4f)))
             androidx.compose.runtime.CompositionLocalProvider(LocalTurn provides turn) { AnimatedContent(pane, Modifier.weight(1f), transitionSpec = {
                 // The words come up as the cover makes room for them. Not cut to the pane: the cover runs past its edges.
                 val arrive = if (targetState == Pane.ART) fadeIn(tween(300, 60)) else fadeIn(tween(300, 90)) + slideInVertically(tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 12 }
@@ -370,7 +368,7 @@ private fun ArtPane(song: Song, data: PageData, mix: MixView?, backdrop: Backdro
                 val one = it.measure(androidx.compose.ui.unit.Constraints.fixed((banner / 1.1f).roundToInt(), banner.roundToInt()))
                 layout(0, 0) { one.place(-28.dp.roundToPx(), -(top + 15.dp.roundToPx())) }
             }
-            val shape = if (record) androidx.compose.foundation.shape.CircleShape else if (full) androidx.compose.ui.graphics.RectangleShape else RoundedRectangle(settings.coverCorner.dp)
+            val shape = if (record) androidx.compose.foundation.shape.CircleShape else if (full) androidx.compose.ui.graphics.RectangleShape else Round(settings.coverCorner.dp)
             val corner = if (record || full) 0.dp else settings.coverCorner.dp
             val span = if (full) banner / 1.1f else constraints.maxWidth + with(androidx.compose.ui.platform.LocalDensity.current) { COVER_GAP.toPx() }
             androidx.compose.runtime.SideEffect { stride = span }
@@ -419,7 +417,7 @@ private fun ArtPane(song: Song, data: PageData, mix: MixView?, backdrop: Backdro
                 Column {
                     Label(shown.title, Type.Title, modifier = if (settings.marquee && up) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier)
                     Label(shown.artist, Type.Title.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), palette.dim,
-                        Modifier.clickable(null, null, shown.artist in data.catalog.artistByName) { data.nav.open(Route.ArtistPage(shown.artist)) })
+                        Modifier.clickable(null, null, hasArtist(shown, data), onClickLabel = "Go to artist") { openArtist(shown, data) })
                 }
             }
             SongButtons(song, data, backdrop)
@@ -485,7 +483,7 @@ private fun SmallHeader(song: Song, data: PageData, backdrop: Backdrop, onArt: (
         Cover(song, Artwork.CARD, Modifier.size(66.dp).graphicsLayer { alpha = if (turn?.flying == true || flight?.flying == true) 0f else 1f }.press(onClick = onArt), 9.dp)
         Column(Modifier.weight(1f)) {
             Label(song.title, Type.Headline)
-            Label(song.artist, Type.Body, palette.dim)
+            Label(song.artist, Type.Body, palette.dim, Modifier.clickable(null, null, hasArtist(song, data), onClickLabel = "Go to artist") { openArtist(song, data) })
         }
         SongButtons(song, data, backdrop)
     }
@@ -495,7 +493,7 @@ private fun SmallHeader(song: Song, data: PageData, backdrop: Backdrop, onArt: (
 
 /** A fat bar that swells while it is held, reporting where it is let go. */
 @Composable
-private fun Bar(value: () -> Float, label: String, modifier: Modifier = Modifier, marks: () -> Pair<Float, Float>? = { null }, onHold: (Float?) -> Unit = {}, live: Boolean = false, onSet: (Float) -> Unit) {
+private fun Bar(value: () -> Float, label: String, modifier: Modifier = Modifier, glow: MixGlow? = null, onHold: (Float?) -> Unit = {}, live: Boolean = false, onSet: (Float) -> Unit) {
     var held by remember { mutableStateOf<Float?>(null) }
     val height by animateDpAsState(if (held != null) 13.dp else 7.dp, spring(0.63f, 511f))
     Box(
@@ -539,12 +537,66 @@ private fun Bar(value: () -> Float, label: String, modifier: Modifier = Modifier
             drawContext.canvas.save()
             drawContext.canvas.clipPath(path)
             drawRect(Color.White.copy(alpha = 0.24f), Offset(0f, top), Size(size.width, h))
-            // Where the next mix will happen.
-            marks()?.let { (from, to) -> drawRect(Color.White.copy(alpha = 0.26f), Offset(size.width * from, top), Size(size.width * (to - from), h)) }
-            drawRect(Color.White.copy(alpha = if (held != null) 1f else 0.82f), Offset(0f, top), Size(size.width * (held ?: value()), h))
+            glow?.run { window(top, h) }
+            // During a mix the whole bar is lit and breathes with the beat, and draws back to the new song's place after it.
+            val cover = if (held != null) 0f else glow?.cover?.value ?: 0f
+            val at = held ?: value()
+            val lit = if (held != null) 1f else 0.82f * (1f - 0.42f * cover * (1f - (glow?.beat ?: 1f)))
+            drawRect(Color.White.copy(alpha = lit), Offset(0f, top), Size(size.width * (at + (1f - at) * cover), h))
             drawContext.canvas.restore()
         },
     )
+}
+
+/** The mix as part of the timeline: a soft swell of light where it will be, and the whole bar while it lasts. All of it is read while drawing. */
+@androidx.compose.runtime.Stable
+private class MixGlow {
+    val cover = Animatable(0f)
+    val known = Animatable(0f)
+    /** 1 on the beat, falling to 0 before the next. */
+    var beat by mutableFloatStateOf(1f)
+    /** Kept once the mix is no longer planned, so that it can fade rather than vanish. */
+    var from by mutableFloatStateOf(0f)
+    var to by mutableFloatStateOf(0f)
+
+    fun androidx.compose.ui.graphics.drawscope.DrawScope.window(top: Float, high: Float) {
+        val strength = known.value * (1f - cover.value)
+        val last = if (to > 0.97f) size.width else size.width * to
+        // Even a mix of a few seconds is given room to rise.
+        val start = minOf(size.width * from, last - 26.dp.toPx()).coerceAtLeast(0f)
+        val wide = last - start
+        if (strength <= 0.01f || wide <= 1f) return
+        // Rises out of the bar and sinks back into it. A mix has no hard edge in time, so its mark has none either.
+        val soft = (wide * 0.45f).coerceAtMost(44.dp.toPx()) / wide
+        val rise = List(7) { i -> val t = i / 6f; soft * t to Color.White.copy(alpha = 0.34f * strength * t * t * (3 - 2 * t)) }
+        // Up to the end of the song it stays lit to the end of the bar: a fall there would leave a loose dot.
+        val stops = rise + if (to > 0.97f) listOf(1f to rise.last().second) else rise.asReversed().map { (t, c) -> 1f - t to c }
+        drawRect(Brush.horizontalGradient(*stops.toTypedArray(), startX = start, endX = start + wide), Offset(start, top), Size(wide, high))
+    }
+}
+
+@Composable
+private fun rememberMixGlow(song: Song, mix: MixView?, window: Pair<Float, Float>?): MixGlow {
+    val glow = remember { MixGlow() }
+    val calm = LocalCalm.current
+    val app = HaloApp.get()
+    LaunchedEffect(window) { if (window != null) { glow.from = window.first; glow.to = window.second } }
+    LaunchedEffect(window != null) { glow.known.animateTo(if (window != null) 1f else 0f, tween(520, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+    LaunchedEffect(mix != null) { glow.cover.animateTo(if (mix != null) 1f else 0f, tween(620, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+    LaunchedEffect(mix != null, song.id, calm) {
+        if (mix == null || calm) { glow.beat = 1f; return@LaunchedEffect }
+        val analysis = app.analyzer.analysisFor(song).takeIf { it.isUsable }
+        val began = androidx.compose.runtime.withFrameNanos { it }
+        while (true) {
+            val now = calmFrame(30)
+            // Without a beat to go by it breathes slowly.
+            val target = analysis?.let { BeatPhase.at(it, app.player.positionMs / 1000.0) }?.let { (since, beat) -> (1.0 - since / beat).coerceIn(0.0, 1.0).toFloat() }
+                ?: (0.5f + 0.5f * kotlin.math.cos((now - began) / 1e9f * 2.4f))
+            // Up quickly, down gently, and never in a jump.
+            glow.beat += (target - glow.beat) * (if (target > glow.beat) 0.55f else 0.3f)
+        }
+    }
+    return glow
 }
 
 @Composable
@@ -560,9 +612,8 @@ private fun Scrubber(song: Song, mix: MixView?) {
         while (true) { if (up.value) value = player.positionMs; delay(100) }
     }
     val duration = player.durationMs.coerceAtLeast(1)
-    Bar({ (position.toFloat() / duration).coerceIn(0f, 1f) }, "Position", marks = {
-        upcoming?.let { it.startMs.toFloat() / duration to (it.endMs.toFloat() / duration).coerceAtMost(1f) }
-    }, onHold = { held = it }) { player.scrubTo((it * duration).toLong()) }
+    val glow = rememberMixGlow(song, mix, upcoming?.let { (it.startMs.toFloat() / duration).coerceIn(0f, 1f) to (it.endMs.toFloat() / duration).coerceIn(0f, 1f) })
+    Bar({ (position.toFloat() / duration).coerceIn(0f, 1f) }, "Position", glow = glow, onHold = { held = it }) { player.scrubTo((it * duration).toLong()) }
     val shown = held?.let { (it * duration).toLong() } ?: position
     Box(Modifier.fillMaxWidth().height(18.dp)) {
         Label(shown.asClock(), Type.Caption, palette.dim, Modifier.align(Alignment.CenterStart))
@@ -630,7 +681,7 @@ private fun Volume() {
 @Composable
 private fun PaneButton(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).press(onClick = onClick).clip(Capsule()).background(if (on) Color.White.copy(alpha = 0.24f) else Color.Transparent).then(if (on) Modifier.sheen() else Modifier)
+        Modifier.size(44.dp).press(onClick = onClick).clip(androidx.compose.foundation.shape.CircleShape).background(if (on) Color.White.copy(alpha = 0.24f) else Color.Transparent).then(if (on) Modifier.sheen() else Modifier)
             .semantics { contentDescription = label; role = Role.Button }, Alignment.Center,
     ) { Glyph(icon, 23.dp, Color.White.copy(alpha = if (on) 1f else 0.62f)) }
 }
@@ -652,32 +703,22 @@ private fun QueuePane(data: PageData, backdrop: Backdrop) {
         Label("Playing Next", Type.Headline, modifier = Modifier.padding(start = 28.dp, top = 18.dp, bottom = 4.dp))
         val next = remember(now.queue, now.index) { now.queue.drop(now.index + 1) }
         if (next.isEmpty()) Label("Nothing after this song.", Type.Body, palette.dim, Modifier.padding(horizontal = 28.dp, vertical = 10.dp))
-        LazyColumn(Modifier.fillMaxSize().fadeEdges(), contentPadding = PaddingValues(top = 6.dp, bottom = 40.dp)) {
-            itemsIndexed(next, key = { _, q -> q.uid }) { _, item ->
-                Row(
-                    Modifier.animateItem().fillMaxWidth().clickable(null, null) { player.jumpTo(item.uid) }.padding(start = 28.dp, end = 14.dp).height(60.dp),
-                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-                ) {
-                    Cover(item.song, Artwork.THUMB, Modifier.size(46.dp), 7.dp)
-                    Column(Modifier.weight(1f)) {
-                        Label(item.song.title)
-                        Label(item.song.artist, Type.Callout, palette.dim)
-                    }
-                    Box(Modifier.size(36.dp).clickable(null, null) { player.remove(item.uid) }.semantics { contentDescription = "Remove ${item.song.title}" }, Alignment.Center) { Glyph(Icons.Close, 13.dp, palette.dim) }
-                    Box(Modifier.size(40.dp).semantics { contentDescription = "Reorder ${item.song.title}" }.pointerInput(item.uid) {
-                        val row = 60.dp.toPx()
-                        var moved = 0f
-                        detectVerticalDragGestures(onDragStart = { moved = 0f }) { change, amount ->
-                            change.consume()
-                            moved += amount
-                            while (abs(moved) > row * 0.6f) {
-                                val way = if (moved > 0) 1 else -1
-                                player.move(item.uid, way)
-                                moved -= way * row
-                            }
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        val order = rememberReorder(next, list, { it.uid }) { sorted, moved -> player.move(moved.uid, sorted.indexOf(moved) - next.indexOf(moved)) }
+        LazyColumn(Modifier.fillMaxSize().fadeEdges(), list, contentPadding = PaddingValues(top = 6.dp, bottom = 40.dp)) {
+            itemsIndexed(order.items, key = { _, q -> q.uid }) { _, item ->
+                SortRow(order, item.uid, Color(0xF0303036)) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(null, null) { player.jumpTo(item.uid) }.padding(start = 28.dp, end = 14.dp).height(60.dp),
+                        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                    ) {
+                        Cover(item.song, Artwork.THUMB, Modifier.size(46.dp), 7.dp)
+                        Column(Modifier.weight(1f)) {
+                            Label(item.song.title)
+                            Label(item.song.artist, Type.Callout, palette.dim)
                         }
-                    }, Alignment.Center) {
-                        Column(Modifier, Arrangement.spacedBy(4.dp)) { repeat(3) { Box(Modifier.size(18.dp, 2.dp).clip(Capsule()).background(palette.dim)) } }
+                        Box(Modifier.size(36.dp).clickable(null, null) { player.remove(item.uid) }.semantics { contentDescription = "Remove ${item.song.title}" }, Alignment.Center) { Glyph(Icons.Close, 13.dp, palette.dim) }
+                        SortHandle(order, item.uid, item.song.title)
                     }
                 }
             }
@@ -687,7 +728,7 @@ private fun QueuePane(data: PageData, backdrop: Backdrop) {
 
 @Composable
 private fun Chip(icon: ImageVector, label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Box(modifier.height(38.dp).press(onClick = onClick).clip(Capsule()).background(Color.White.copy(alpha = if (on) 0.88f else 0.16f)).sheen()
+    Box(modifier.height(38.dp).press(onClick = onClick).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White.copy(alpha = if (on) 0.88f else 0.16f)).sheen()
         .semantics { contentDescription = label; role = Role.Button }, Alignment.Center) {
         Glyph(icon, 20.dp, if (on) Color(0xFF26262A) else Color.White)
     }

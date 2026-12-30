@@ -30,7 +30,6 @@ import com.halo.music.HaloApp
 import com.halo.music.account.LoginActivity
 import com.halo.music.online.LinkedList
 import com.halo.music.online.PlaylistLink
-import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -124,10 +123,10 @@ private const val PREVIEW = 20
 /** How an import is going, and what came of it. */
 @Composable
 internal fun ImportCard(p: HaloApp.Importing, data: PageData) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth().clip(RoundedRectangle(20.dp)).background(palette.card).padding(16.dp), Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth().clip(Round(20.dp)).background(palette.card).padding(16.dp), Arrangement.spacedBy(8.dp)) {
         Label(p.title, Type.Headline)
         Label(p.about, Type.Callout, palette.dim, lines = 4)
-        if (p.part < 1f) Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedRectangle(3.dp)).background(palette.line)) { Box(Modifier.fillMaxWidth(p.part).height(5.dp).background(palette.accent)) }
+        if (p.part < 1f) Box(Modifier.fillMaxWidth().height(5.dp).clip(Round(3.dp)).background(palette.line)) { Box(Modifier.fillMaxWidth(p.part).height(5.dp).background(palette.accent)) }
         if (p.part < 1f) Pill("Stop", null, Modifier.fillMaxWidth(), palette.text) { HaloApp.get().stopImport() }
         if (p.missed.isNotEmpty()) Label("Not found: " + p.missed.take(8).joinToString(", ") + if (p.missed.size > 8) " and ${p.missed.size - 8} more" else "", Type.Caption, palette.dim, lines = 6)
         p.playlist?.let { id -> Pill("Open Playlist", null, Modifier.fillMaxWidth(), Color.White, palette.accent) { data.nav.open(Route.PlaylistPage(id)) } }
