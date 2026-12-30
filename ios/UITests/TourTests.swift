@@ -36,6 +36,8 @@ final class TourTests: XCTestCase {
         shot("01-home")
         app.buttons["Settings"].firstMatch.tap()
         app.buttons["Playback and Automix"].firstMatch.tap()
+        // Measuring keeps a small Mac busy, and a question asked meanwhile can run out of time by itself.
+        sleep(45)
         let count = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Songs Measured' AND (label CONTAINS '2' OR value CONTAINS '2')")).firstMatch
         XCTAssertTrue(count.waitForExistence(timeout: 600), "the songs were not measured")
         app.navigationBars.buttons.element(boundBy: 0).tap()

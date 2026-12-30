@@ -66,9 +66,13 @@ struct ArtistButtons: View {
     @State private var busy = ""
     var body: some View {
         HStack(spacing: 12) {
-            Button { start("s", lists.shuffle) } label: { Label(busy == "s" ? "Starting…" : "Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
-            Button { start("m", lists.mix) } label: { Label(busy == "m" ? "Starting…" : "Mix", systemImage: "dot.radiowaves.left.and.right").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+            Button { start("s", lists.shuffle) } label: { face(busy == "s" ? "Starting…" : "Shuffle", "shuffle").foregroundStyle(.white) }.buttonStyle(.borderedProminent)
+            Button { start("m", lists.mix) } label: { face(busy == "m" ? "Starting…" : "Mix", "dot.radiowaves.left.and.right") }.buttonStyle(.bordered)
         }.fontWeight(.semibold).controlSize(.large).buttonBorderShape(.capsule).disabled(!busy.isEmpty || (lists.shuffle == nil && songs.isEmpty))
+    }
+    /// Not a Label: in a list its icon takes the tint, and was pink on the pink button.
+    private func face(_ words: String, _ icon: String) -> some View {
+        HStack(spacing: 8) { Image(systemName: icon).accessibilityHidden(true); Text(words) }.frame(maxWidth: .infinity)
     }
     private func start(_ which: String, _ list: String?) {
         busy = which
