@@ -857,23 +857,23 @@
 /* ---- Scroll motion: what leaves the page at the top, and arrives at the foot, changes in size, light, place and sharpness as it is scrolled. ---- */
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
-    html:not([data-effects='light']) #scrollable-page :is([data-scroll-linked], section[aria-label]) {
+    html:not([data-effects='light'], [data-gpu='none']) #scrollable-page :is([data-scroll-linked], section[aria-label]) {
       animation: scroll-arrive linear both, scroll-leave linear both;
       animation-timeline: view(), view();
       animation-range: entry 0% entry min(100%, 220px), exit 0% exit 100%;
     }
-    html:not([data-effects='light']) #scrollable-page [data-shelf-scroller] > li {
+    html:not([data-effects='light'], [data-gpu='none']) #scrollable-page [data-shelf-scroller] > li {
       animation: shelf-in linear both, shelf-out linear both;
       animation-timeline: view(inline), view(inline);
       animation-range: entry 0% entry 100%, exit 0% exit 100%;
     }
     /* Each shelf fades and shrinks by itself, and goes out of focus in the strips at the page's edges (.scroll-soft). */
-    html:not([data-effects='light']) #scrollable-page section[aria-label] h2 {
+    html:not([data-effects='light'], [data-gpu='none']) #scrollable-page section[aria-label] h2 {
       animation: title-soften linear both;
       animation-timeline: view();
       animation-range: exit -40% exit 100%;
     }
-    html:not([data-effects='light']) #scrollable-page [data-scroll-cover] {
+    html:not([data-effects='light'], [data-gpu='none']) #scrollable-page [data-scroll-cover] {
       animation: cover-leave linear both;
       animation-timeline: view();
       animation-range: exit -10% exit 100%;
@@ -913,7 +913,7 @@
 .scroll-soft[data-edge='foot'] { bottom: 0; rotate: 180deg; }
 .scroll-soft > i { position: absolute; inset: 0; }
 .scroll-soft > i { backdrop-filter: blur(4px); mask-image: linear-gradient(#000 22%, transparent 92%); }
-[data-effects='light'] .scroll-soft { display: none; }
+[data-effects='light'] .scroll-soft, [data-gpu='none'] .scroll-soft { display: none; }
 
 .row-dragging,
 .row-dragging * {

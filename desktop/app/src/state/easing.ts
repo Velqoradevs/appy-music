@@ -42,6 +42,22 @@ export function isLate(gaps: number[]): boolean {
   return gaps.length >= 20 && middle! > 28;
 }
 
+/** Whether the name a page is drawn by is a program standing in for a graphics chip. */
+export const isSoftware = (renderer: string) => /swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer);
+
+function drawnBy(): string {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl');
+    if (!gl) return 'software';
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return name;
+  } catch {
+    return 'software';
+  }
+}
+
 const EVERY = 15_000;
 const LOOK = 1_500;
 
@@ -50,6 +66,8 @@ export function startEasing(): () => void {
   const apply = (s: Easing) => {
     document.documentElement.dataset.effects = isLight(s) ? 'light' : 'full';
   };
+  // Without a graphics chip the scroll effects are left out from the start: the processor would draw each of them.
+  if (isSoftware(drawnBy())) document.documentElement.dataset.gpu = 'none';
   apply(useEasing.getState());
   const stop = useEasing.subscribe(apply);
   let late = 0;

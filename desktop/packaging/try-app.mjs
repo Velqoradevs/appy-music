@@ -49,7 +49,8 @@ try {
   };
   const picture = async (name) => writeFileSync(join(out, `${name}.png`), Buffer.from((await call('Page.captureScreenshot')).data, 'base64'));
   const until = async (what, expression) => {
-    for (let i = 0; i < 40; i++) {
+    // A machine without a graphics chip, as the Intel Macs here are, takes its time over the first page.
+    for (let i = 0; i < 90; i++) {
       // A page that is still loading has nothing to ask yet.
       if (await run(expression).catch(() => false)) return console.log('ok:', what);
       await wait(500);

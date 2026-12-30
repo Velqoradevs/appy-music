@@ -1,8 +1,14 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { isLate, startEasing, useEasing, worksLocally } from './easing';
+import { isLate, isSoftware, startEasing, useEasing, worksLocally } from './easing';
 
 describe('easing', () => {
+  it('knows a program from a graphics chip', () => {
+    expect(isSoftware('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))')).toBe(true);
+    expect(isSoftware('ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11)')).toBe(true);
+    expect(isSoftware('ANGLE (Intel, Intel(R) UHD Graphics Direct3D11)')).toBe(false);
+    expect(isSoftware('ANGLE (Apple, ANGLE Metal Renderer: Apple M2)')).toBe(false);
+  });
   it('calls a computer slow only on a steady run of late frames', () => {
     expect(isLate(Array(60).fill(16.7))).toBe(false);
     expect(isLate([...Array(40).fill(16.7), ...Array(10).fill(200)])).toBe(false);
