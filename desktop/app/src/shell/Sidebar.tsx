@@ -267,7 +267,7 @@ export function NavToggle() {
   const toggle = useUi((s) => s.toggleNav);
   const name = closed ? 'Show the sidebar' : 'Hide the sidebar';
   return (
-    <button className="nav-toggle grid size-8 place-items-center rounded-full text-secondary hover:bg-quinary hover:text-primary" aria-label={name} aria-expanded={!closed} title={`${name} (Ctrl+B)`} onClick={toggle}>
+    <button data-mac={MAC_TRAFFIC_LIGHTS || undefined} className="nav-toggle grid size-8 place-items-center rounded-full text-secondary hover:bg-quinary hover:text-primary" aria-label={name} aria-expanded={!closed} title={`${name} (Ctrl+B)`} onClick={toggle}>
       <PanelLeft size={17} strokeWidth={1.9} />
     </button>
   );

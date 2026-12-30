@@ -800,6 +800,10 @@
   .app-frame[data-nav='closed'] .nav-toggle {
     left: 10px;
   }
+  /* Beside macOS's own window buttons, not under them. */
+  .app-frame[data-nav='closed'] .nav-toggle[data-mac] {
+    left: 88px;
+  }
   /* Pushed, the page draws back a touch and shows its round corners, then settles. */
   .nav-moving .app-frame[data-nav='closed'] .side-nav {
     transition: transform var(--nav-spring), opacity 0.28s ease, scale var(--nav-spring), visibility 0s 0.4s;
