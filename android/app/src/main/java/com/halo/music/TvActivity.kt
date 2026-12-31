@@ -26,6 +26,8 @@ import com.halo.music.ui.HaloTheme
 import com.halo.music.ui.Nav
 import com.halo.music.ui.tv.TvRoot
 import kotlin.math.roundToInt
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 /** Appy Music on Android TV and Google TV: the same app and the same look, laid out for a remote across the room. */
 class TvActivity : ComponentActivity() {
@@ -65,7 +67,21 @@ class TvActivity : ComponentActivity() {
         window.attributes = window.attributes.apply { preferredDisplayModeId = mode?.modeId ?: 0 }
     }
 
-    private fun openFrom(intent: Intent?) { if (intent?.getBooleanExtra(MainActivity.OPEN_PLAYER, false) == true) nav.playerOpen = true }
+    private fun openFrom(intent: Intent?) {
+        intent?.data?.takeIf { it.scheme == "appymusic" && it.host == "spotify" }?.let { answer ->
+            intent.data = null
+            lifecycleScope.launch {
+                val said = try { HaloApp.get().spotify.finish(answer); "Spotify connected" } catch (e: Exception) { e.message ?: "Spotify sign-in failed" }
+                android.widget.Toast.makeText(this@TvActivity, said, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+        if (intent?.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT)?.take(2_000)?.let { text ->
+            intent.action = Intent.ACTION_MAIN
+            intent.removeExtra(Intent.EXTRA_TEXT)
+            nav.open(com.halo.music.ui.Route.LinkPage(text))
+        }
+        if (intent?.getBooleanExtra(MainActivity.OPEN_PLAYER, false) == true) nav.playerOpen = true
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

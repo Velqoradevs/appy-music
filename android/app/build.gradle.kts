@@ -22,6 +22,8 @@ android {
         versionCode = (findProperty("appyCode") as String?)?.toInt() ?: 20
         versionName = findProperty("appyName") as String? ?: "1.2.2"
         buildConfigField("String", "UPDATES", "\"${findProperty("appyUpdates") ?: "https://api.github.com/repos/Velqoradevs/appy-music/releases?per_page=15"}\"")
+        // The Android TV file: made with -PappyTv=true, it opens the television's screens from any launcher.
+        buildConfigField("boolean", "TV", "${findProperty("appyTv") == "true"}")
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }
 

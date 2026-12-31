@@ -175,7 +175,7 @@ class Updates(private val context: Context, private val scope: CoroutineScope) {
                 val version = r.text("tag_name")?.removePrefix("v") ?: return@mapNotNull null
                 val files = (r["assets"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
                 fun named(end: String) = files.firstOrNull { it.text("name").orEmpty().endsWith(end) }
-                val fitting = when { "arm64-v8a" in abis -> named("-Android-arm64.apk"); "armeabi-v7a" in abis -> named("-Android-armv7.apk"); else -> null } ?: named("-Android.apk") ?: return@mapNotNull null
+                val fitting = when { BuildConfig.TV -> named("-AndroidTV.apk") ?: return@mapNotNull null; "arm64-v8a" in abis -> named("-Android-arm64.apk"); "armeabi-v7a" in abis -> named("-Android-armv7.apk"); else -> null } ?: named("-Android.apk") ?: return@mapNotNull null
                 val url = fitting.text("browser_download_url")?.takeIf { it.startsWith("https://github.com/") || BuildConfig.UPDATES.startsWith("http://") } ?: return@mapNotNull null
                 Update(version, notes(r.text("body").orEmpty()), url, fitting.text("size")?.toLongOrNull() ?: return@mapNotNull null, fitting.text("digest")?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"))
             }.filter { newer(it.version, current) }.maxWithOrNull { a, b -> if (newer(a.version, b.version)) 1 else if (newer(b.version, a.version)) -1 else 0 }

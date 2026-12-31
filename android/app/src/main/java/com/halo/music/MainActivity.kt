@@ -83,6 +83,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Installers and ordinary launchers open this one. On a television it hands over, with whatever it was sent.
+        if (HaloApp.onTv(this)) {
+            startActivity(Intent(intent).setClass(this, TvActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            finish()
+            return
+        }
         enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(0, 0))
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         runCatching { com.halo.music.ui.AppIcon.tidy(this) }

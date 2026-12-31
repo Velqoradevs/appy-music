@@ -194,6 +194,10 @@ class HaloApp : Application() {
 
         /** What a notification, or a television's own Now Playing card, opens. */
         fun home(context: android.content.Context): Class<out android.app.Activity> =
-            if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) TvActivity::class.java else MainActivity::class.java
+            if (onTv(context)) TvActivity::class.java else MainActivity::class.java
+
+        /** The Android TV file always is; the phone's file is on a television, whichever icon or button opened it. */
+        fun onTv(context: android.content.Context) = BuildConfig.TV || context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) ||
+            context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
     }
 }
