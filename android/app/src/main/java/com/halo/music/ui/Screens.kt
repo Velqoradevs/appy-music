@@ -102,14 +102,18 @@ internal fun RootPage(title: String, data: PageData, corner: ImageVector = Icons
     val scrolled by remember { derivedStateOf { away() > 0f } }
     val pull = rememberPull(onRefresh)
     val top = topInset()
+    val remote = LocalRemote.current
     Box(Modifier.fillMaxSize().pulled(pull)) {
         LazyColumn(
             Modifier.fillMaxSize().recordFor(backdrop, LocalGlass.current.mode != GlassMode.OFF).background(page).followPull(pull), list,
-            contentPadding = PaddingValues(top = topInset() + 14.dp, bottom = DockSpace),
+            contentPadding = if (remote) PaddingValues(start = RemoteSide, end = RemoteSide, top = 84.dp, bottom = 90.dp) else PaddingValues(top = topInset() + 14.dp, bottom = DockSpace),
         ) {
             item(key = "title") { HeroTitle(title, away, Modifier.padding(start = 20.dp, top = 8.dp, bottom = 10.dp, end = 126.dp)) }
             MovingScope(this, list, across = false, from = top + 44.dp, next = 1).content()
+            if (remote && onRefresh != null) item("refresh") { RefreshRow(onRefresh) }
         }
+        // On a television the bar is at the top instead, and has the menu's places in it.
+        if (remote) return@Box
         if (scrolled) TopBlur(backdrop, page, 64.dp) { away() }
         if (scrolled) BarTitle(title, { away() * 1.7f - 0.7f }, Modifier.align(Alignment.TopCenter).padding(top = top + 16.dp, start = 126.dp, end = 126.dp).height(42.dp))
         PullDrop(pull, backdrop, top + 14.dp)
@@ -151,23 +155,39 @@ internal fun InnerPage(
     val scrolled by remember(away) { derivedStateOf { away() > 0f } }
     val pull = rememberPull(onRefresh)
     val top = topInset()
+    val remote = LocalRemote.current
     // The keyboard pushes the page up, so the field being typed in is never under it.
     Box(Modifier.fillMaxSize().imePadding().pulled(pull)) {
         LazyColumn(
             Modifier.fillMaxSize().recordFor(backdrop, LocalGlass.current.mode != GlassMode.OFF).background(background).followPull(pull), list,
-            contentPadding = PaddingValues(top = if (showTitle) topInset() + 68.dp else 0.dp, bottom = DockSpace),
-        ) { MovingScope(this, list, across = false, from = top + 46.dp).content() }
+            contentPadding = if (remote) PaddingValues(start = RemoteSide, end = RemoteSide, top = if (showTitle) 84.dp else 0.dp, bottom = 90.dp) else PaddingValues(top = if (showTitle) topInset() + 68.dp else 0.dp, bottom = DockSpace),
+        ) {
+            MovingScope(this, list, across = false, from = top + 46.dp).content()
+            if (remote && onRefresh != null) item("refresh") { RefreshRow(onRefresh) }
+        }
         if (showTitle || scrolled) TopBlur(backdrop, background, 84.dp) { if (showTitle) 1f else away() }
         PullDrop(pull, backdrop, top + 14.dp)
         Row(
-            Modifier.fillMaxWidth().padding(top = topInset() + 10.dp, start = 16.dp, end = 16.dp),
+            Modifier.fillMaxWidth().padding(top = topInset() + if (remote) 20.dp else 10.dp, start = if (remote) RemoteSide else 16.dp, end = if (remote) RemoteSide else 16.dp),
             Arrangement.SpaceBetween, Alignment.CenterVertically,
         ) {
-            RoundGlass(Icons.Back, "Back", backdrop) { data.nav.back() }
-            if (showTitle) Label(title, Type.Headline, modifier = Modifier.weight(1f).padding(horizontal = 12.dp), align = TextAlign.Center)
+            // A remote has a Back key of its own.
+            if (remote) Spacer(Modifier.size(42.dp)) else RoundGlass(Icons.Back, "Back", backdrop) { data.nav.back() }
+            if (showTitle) Label(title, if (remote) Type.Title else Type.Headline, modifier = Modifier.weight(1f).padding(horizontal = 12.dp), align = TextAlign.Center)
             else if (scrolled) BarTitle(title, away, Modifier.weight(1f).padding(horizontal = 12.dp))
+            else if (remote) Spacer(Modifier.weight(1f))
             Row(Modifier.widthIn(min = 42.dp), Arrangement.spacedBy(10.dp, Alignment.End)) { actions(backdrop) }
         }
+    }
+}
+
+/** What pulling the page down does on a phone. */
+@Composable
+private fun RefreshRow(refresh: suspend () -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().padding(vertical = 26.dp), Alignment.Center) {
+        Pill(if (busy) "One moment…" else "Refresh", Icons.Repeat, color = palette.text) { if (!busy) scope.launch { busy = true; try { refresh() } finally { busy = false } } }
     }
 }
 
@@ -231,7 +251,7 @@ internal fun EmptyLibrary(loaded: Boolean, data: PageData) {
         if (!loaded) { PlayingBars(true, palette.dim, Modifier.size(34.dp, 26.dp)); return }
         Glyph(Icons.Note, 52.dp, palette.dim)
         Spacer(Modifier.height(18.dp))
-        Label("No music on this phone yet", Type.Title, align = TextAlign.Center, lines = 2)
+        Label(said("No music on this phone yet"), Type.Title, align = TextAlign.Center, lines = 2)
         Spacer(Modifier.height(8.dp))
         val home = androidx.compose.ui.platform.LocalContext.current as? com.halo.music.MainActivity
         if (home?.allowed == false) {
@@ -415,9 +435,9 @@ private fun Category(icon: ImageVector, title: String, onClick: () -> Unit) {
     }
 }
 
-private class PinView(val title: String, val cover: Song?, val round: Boolean, val route: Route)
+internal class PinView(val title: String, val cover: Song?, val round: Boolean, val route: Route)
 
-private fun pinView(pin: String, catalog: Catalog, user: UserData): PinView? {
+internal fun pinView(pin: String, catalog: Catalog, user: UserData): PinView? {
     val id = pin.substringAfter(':')
     return when (pin.substringBefore(':')) {
         "album" -> catalog.albumById[id.toLong()]?.let { PinView(it.title, it.songs.first(), false, Route.AlbumPage(it.id)) }
@@ -464,8 +484,9 @@ fun LibraryPage(data: PageData) {
     }
 }
 
-private fun LazyListScope.albumGrid(albums: List<Album>, data: PageData) {
-    val across = data.user.settings.gridColumns
+private fun LazyListScope.albumGrid(albums: List<Album>, data: PageData, wide: Boolean = false) {
+    // A television has room for two more in a row.
+    val across = data.user.settings.gridColumns + if (wide) 2 else 0
     itemsIndexed(albums.chunked(across), key = { _, row -> "grid-${row.first().id}" }) { index, row ->
         Row(Modifier.appear(index).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(if (across > 2) 12.dp else 16.dp), Alignment.Top) {
             row.forEach { album -> CoverCard(album.songs.first(), album.title, album.artist, Modifier.weight(1f)) { data.nav.open(Route.AlbumPage(album.id)) } }
@@ -475,7 +496,7 @@ private fun LazyListScope.albumGrid(albums: List<Album>, data: PageData) {
 }
 
 @Composable
-fun AlbumsPage(data: PageData) = InnerPage("Albums", data) { albumGrid(data.catalog.albums, data) }
+fun AlbumsPage(data: PageData) { val wide = LocalRemote.current; InnerPage("Albums", data) { albumGrid(data.catalog.albums, data, wide) } }
 
 @Composable
 fun ArtistsPage(data: PageData) = InnerPage("Artists", data) {
@@ -561,7 +582,7 @@ fun SongsPage(kind: SongKind, data: PageData) {
     InnerPage(kind.title, data) {
         if (kind == SongKind.DOWNLOADS) item("coming") { ComingDown() }
         if (songs.isEmpty()) item {
-            Label(if (kind == SongKind.FAVOURITES) "Tap the star on a song to keep it here." else if (kind == SongKind.DOWNLOADS) "Tap Download on a playlist or album, or in any song's menu. It then plays with no internet." else "Nothing here yet.", Type.Body, palette.dim,
+            Label(said(if (kind == SongKind.FAVOURITES) "Tap the star on a song to keep it here." else if (kind == SongKind.DOWNLOADS) "Tap Download on a playlist or album, or in any song's menu. It then plays with no internet." else "Nothing here yet."), Type.Body, palette.dim,
                 Modifier.fillMaxWidth().padding(40.dp), 3, TextAlign.Center)
         } else {
             if (kind == SongKind.ALL) item("songs-sort") {
@@ -637,8 +658,8 @@ private fun RecordPage(
         if (playlist != null) RoundGlass(Icons.Trash, "Delete playlist", it) { data.nav.back(); store.deletePlaylist(playlist) }
     }) {
         still("header") {
-            Column(Modifier.fillMaxWidth().padding(top = topInset() + 66.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Cover(lead, Artwork.FULL, Modifier.headCover(away).fillMaxWidth(0.66f).aspectRatio(1f), 12.dp)
+            Column(Modifier.fillMaxWidth().padding(top = topInset() + if (LocalRemote.current) 34.dp else 66.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Cover(lead, Artwork.FULL, Modifier.headCover(away).fillMaxWidth(if (LocalRemote.current) 0.28f else 0.66f).aspectRatio(1f), 12.dp)
                 Spacer(Modifier.height(18.dp))
                 Label(title, Type.Title, modifier = Modifier.padding(horizontal = 28.dp), lines = 2, align = TextAlign.Center)
                 Label(subtitle, Type.Title.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), palette.text.copy(alpha = 0.85f),
@@ -686,7 +707,7 @@ fun PlaylistPage(id: Long, data: PageData) {
 /** The file behind an open page can be deleted while it is open. */
 @Composable
 private fun Gone(data: PageData) = InnerPage("", data) {
-    item { Label("This is no longer on your phone.", Type.Body, palette.dim, Modifier.fillMaxWidth().padding(60.dp), 2, TextAlign.Center) }
+    item { Label(said("This is no longer on your phone."), Type.Body, palette.dim, Modifier.fillMaxWidth().padding(60.dp), 2, TextAlign.Center) }
 }
 
 @Composable
@@ -694,6 +715,7 @@ fun ArtistPage(name: String, data: PageData) {
     val artist: Artist = data.catalog.artistByName[name] ?: return Gone(data)
     val store = HaloApp.get().store
     val pin = "artist:$name"
+    val wide = LocalRemote.current
     val top = remember(artist, data.user.plays) { artist.songs.sortedByDescending { data.user.plays[it.id] ?: 0 } }
     OnArtwork {
         val color = rememberPageColor(artist.songs.first())
@@ -704,8 +726,8 @@ fun ArtistPage(name: String, data: PageData) {
         }) {
             still("hero") {
                 Box(Modifier.fillMaxWidth()) {
-                    Cover(artist.songs.first(), Artwork.FULL, Modifier.headCover(away).fillMaxWidth().aspectRatio(0.96f), 0.dp, false)
-                    Box(Modifier.fillMaxWidth().aspectRatio(0.96f).background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to color)))
+                    Cover(artist.songs.first(), Artwork.FULL, Modifier.headCover(away).fillMaxWidth().aspectRatio(heroShape()), 0.dp, false)
+                    Box(Modifier.fillMaxWidth().aspectRatio(heroShape()).background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to color)))
                     Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Label(name, Type.Hero.copy(fontSize = androidx.compose.ui.unit.TextUnit(42f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(46f, androidx.compose.ui.unit.TextUnitType.Sp)),
                             modifier = Modifier.padding(horizontal = 24.dp), lines = 2, align = TextAlign.Center)
@@ -723,11 +745,15 @@ fun ArtistPage(name: String, data: PageData) {
             songRows(top.take(if (artist.albums.size > 1) 5 else top.size), data) { it.album }
             if (artist.albums.isNotEmpty()) {
                 item("albumsTitle") { SectionTitle("Albums") }
-                albumGrid(artist.albums, data)
+                albumGrid(artist.albums, data, wide)
             }
         }
     }
 }
+
+/** A portrait stands tall on a phone and lies wide on a television. */
+@Composable
+internal fun heroShape() = if (LocalRemote.current) 2.3f else 0.96f
 
 @Composable
 private fun SideButton(icon: ImageVector, onClick: () -> Unit) =
@@ -768,7 +794,7 @@ internal fun Group(title: String, content: @Composable () -> Unit) {
 @Composable
 internal fun Line(title: String, about: String) = Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(3.dp)) {
     Label(title)
-    Label(about, Type.Caption, palette.dim, lines = 14)
+    Label(said(about), Type.Caption, palette.dim, lines = 14)
 }
 
 @Composable
@@ -780,7 +806,7 @@ internal fun Toggle(title: String, about: String, on: Boolean, onChange: (Boolea
     Row(Modifier.fillMaxWidth().clickable(null, null, role = androidx.compose.ui.semantics.Role.Switch) { onChange(!on) }.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp)) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Label(title)
-            Label(about, Type.Caption, palette.dim, lines = 4)
+            Label(said(about), Type.Caption, palette.dim, lines = 4)
         }
         GlassSwitch(on, onChange)
     }

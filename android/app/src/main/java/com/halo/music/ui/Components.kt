@@ -146,7 +146,7 @@ fun SectionTitle(text: String, onClick: (() -> Unit)? = null, modifier: Modifier
             .padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Label(text, Type.Title)
+        Label(if (text.endsWith("This Phone")) said(text) else text, Type.Title)
         if (onClick != null) Glyph(Icons.Chevron, 16.dp, palette.dim, Modifier.padding(start = 3.dp))
     }
 }
@@ -304,7 +304,7 @@ fun DownloadPill(songs: List<Song>, modifier: Modifier = Modifier, color: Color 
     var asked by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(asked) { if (asked) { kotlinx.coroutines.delay(3_500); asked = false } }
     val sure = asked && (coming > 0 || here == online.size)
-    Pill(if (sure) (if (coming > 0) "Tap Again to Stop" else "Tap Again to Remove") else text, if (sure) Icons.Trash else Icons.Download, modifier.fillMaxWidth(), color, background) {
+    Pill(if (sure) (said(if (coming > 0) "Tap Again to Stop" else "Tap Again to Remove")) else text, if (sure) Icons.Trash else Icons.Download, modifier.fillMaxWidth(), color, background) {
         when {
             coming == 0 && here < online.size -> downloads.add(online)
             !asked -> asked = true

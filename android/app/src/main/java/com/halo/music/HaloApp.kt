@@ -191,5 +191,9 @@ class HaloApp : Application() {
 
         private lateinit var instance: HaloApp
         fun get(): HaloApp = instance
+
+        /** What a notification, or a television's own Now Playing card, opens. */
+        fun home(context: android.content.Context): Class<out android.app.Activity> =
+            if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) TvActivity::class.java else MainActivity::class.java
     }
 }

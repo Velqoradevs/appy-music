@@ -2,12 +2,16 @@ package com.halo.music
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -15,11 +19,17 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.halo.music.player.PlaybackService
+import com.halo.music.library.Settings
+import com.halo.music.library.rememberCoverColors
+import com.halo.music.player.Dac
 import com.halo.music.ui.HaloTheme
+import com.halo.music.ui.Nav
 import com.halo.music.ui.tv.TvRoot
+import kotlin.math.roundToInt
 
 /** Appy Music on Android TV and Google TV: the same app and the same look, laid out for a remote across the room. */
 class TvActivity : ComponentActivity() {
+    private val nav by lazy { Nav() }
     private var controller: ListenableFuture<MediaController>? = null
     private val ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { HaloApp.get().library.refresh() }
 
@@ -27,20 +37,48 @@ class TvActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val app = HaloApp.get()
         app.library.refresh()
-        // The television's fastest rate at the resolution it is showing.
-        runCatching { window.attributes = window.attributes.apply { preferredDisplayModeId = screenModes(this@TvActivity).let { if (HaloApp.get().store.data.value.settings.lock60) it.sixty() else it.maxByOrNull { m -> m.refreshRate } }?.modeId ?: 0 } }
+        openFrom(intent)
         setContent {
             val chosen by app.store.data.collectAsState()
             val level by app.performance.level.collectAsState()
-            val user = remember(chosen, level) { chosen.copy(settings = (if (chosen.settings.autoOptimise) chosen.settings.eased(level) else chosen.settings).copy(theme = 2)) }
-            HaloTheme(user.settings, null) { TvRoot(user, chosen.settings, ::finish) }
+            val heat by app.heat.level.collectAsState()
+            val warm = heat >= 2 && chosen.settings.stayCool
+            val user = remember(chosen, level, warm) {
+                val eased = if (chosen.settings.autoOptimise) chosen.settings.eased(level) else chosen.settings
+                // Televisions do not say whether they are dark or light, so left to itself the app is dark.
+                chosen.copy(settings = (if (warm) eased.cooled() else eased).let { if (it.theme == 0) it.copy(theme = 2) else it })
+            }
+            LaunchedEffect(chosen.settings.autoOptimise) { app.performance.run { if (chosen.settings.autoOptimise) watch(this@TvActivity) else rest() } }
+            LaunchedEffect(chosen.settings.lock60, chosen.settings.highRefresh, chosen.settings.refreshRate) { askForRate(chosen.settings) }
+            val now by app.player.now.collectAsState()
+            val cover by rememberCoverColors(now.song)
+            val stain by animateColorAsState(cover.vivid, tween(700))
+            HaloTheme(user.settings, stain.takeIf { user.settings.glass.stain > 0f && now.song != null }, stain.takeIf { user.settings.coverAccent && now.song != null }) { TvRoot(nav, user, chosen.settings, ::finish) }
         }
         if (savedInstanceState == null) ask.launch(arrayOf(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE))
     }
 
+    /** The rate that was chosen, or the television's fastest, at the resolution it is showing. */
+    private fun askForRate(settings: Settings) = runCatching {
+        val modes = screenModes(this)
+        val mode = if (settings.lock60) modes.sixty() else if (!settings.highRefresh) null else modes.firstOrNull { it.refreshRate.roundToInt() == settings.refreshRate } ?: modes.maxByOrNull { it.refreshRate }
+        window.attributes = window.attributes.apply { preferredDisplayModeId = mode?.modeId ?: 0 }
+    }
+
+    private fun openFrom(intent: Intent?) { if (intent?.getBooleanExtra(MainActivity.OPEN_PLAYER, false) == true) nav.playerOpen = true }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openFrom(intent)
+    }
+
+    /** While the app drives a DAC, the volume keys set the DAC's: the television's own no longer reaches it. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         HaloApp.touchedAt = android.os.SystemClock.uptimeMillis()
-        return super.dispatchKeyEvent(event)
+        val by = when (event.keyCode) { KeyEvent.KEYCODE_VOLUME_UP -> 1; KeyEvent.KEYCODE_VOLUME_DOWN -> -1; else -> 0 }
+        if (by == 0 || Dac.level.value == null) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN) Dac.step(by)
+        return true
     }
 
     /** The remote's own play and skip keys work on every page. */
@@ -58,6 +96,7 @@ class TvActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         if (HaloApp.get().store.data.value.settings.autoOptimise) HaloApp.get().performance.watch(this)
+        HaloApp.get().store.data.value.settings.let { if (it.online && it.updateCheck) HaloApp.get().updates.glance() }
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
     }
 

@@ -147,6 +147,8 @@ internal fun LazyItemScope.SortRow(order: Reorder<*>, key: Any, paper: Color, co
 /** The three lines a row is picked up by. */
 @Composable
 internal fun SortHandle(order: Reorder<*>, key: Any, name: String) {
+    // A remote cannot drag: there the song's menu has Move Up and Move Down.
+    if (LocalRemote.current) return
     Box(Modifier.size(42.dp).semantics { contentDescription = "Reorder $name" }.pointerInput(order, key) {
         detectDragGestures(onDragStart = { order.grab(key) }, onDragEnd = { order.drop() }, onDragCancel = { order.drop() }) { change, by -> change.consume(); order.drag(by.y) }
     }, Alignment.Center) {

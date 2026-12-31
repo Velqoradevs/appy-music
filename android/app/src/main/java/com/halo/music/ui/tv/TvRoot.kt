@@ -1,7 +1,35 @@
 package com.halo.music.ui.tv
 
 import com.halo.music.ui.Round
-import com.halo.music.ui.playList
+import com.halo.music.account.Feed
+import com.halo.music.account.isArtist
+import com.halo.music.library.Album
+import com.halo.music.player.Repeat
+import com.halo.music.ui.Backdrop as PlayerBackdrop
+import com.halo.music.ui.CanvasVideo
+import com.halo.music.ui.LocalRemote
+import com.halo.music.ui.MixAmbient
+import com.halo.music.ui.Nav
+import com.halo.music.ui.PageData
+import com.halo.music.ui.Part
+import com.halo.music.ui.RadioPage
+import com.halo.music.ui.RemoteArea
+import com.halo.music.ui.Route
+import com.halo.music.ui.RoutePage
+import com.halo.music.ui.SearchPage
+import com.halo.music.ui.Sheet
+import com.halo.music.ui.Sheets
+import com.halo.music.ui.SongKind
+import com.halo.music.ui.count
+import com.halo.music.ui.freshen
+import com.halo.music.ui.mixes
+import com.halo.music.ui.openItem
+import com.halo.music.ui.pinView
+import com.kyant.backdrop.backdrops.layerBackdrop
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -111,10 +139,7 @@ import com.kyant.shapes.Capsule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
-private enum class TvTab(val title: String, val icon: ImageVector) { HOME("Home", Icons.Home), NEW("New", Icons.New), LIBRARY("Library", Icons.Library), SEARCH("Search", Icons.Search), SETTINGS("Settings", Icons.Person) }
-
-/** A list opened over a tab. */
-private class Opened(val title: String, val songs: suspend () -> List<Song>)
+private enum class TvTab(val title: String, val icon: ImageVector) { HOME("Home", Icons.Home), NEW("New", Icons.New), RADIO("Radio", Icons.Radio), LIBRARY("Library", Icons.Library), SEARCH("Search", Icons.Search), SETTINGS("Settings", Icons.Person) }
 
 /**
  * The first thing on a page a remote can stand on. Pages begin behind the glass bar, so to Android nothing
@@ -137,51 +162,69 @@ private val Side = 48.dp
 
 /** What the remote is on grows a little and gets a bright rim. Drawn in its own layer, so moving focus lays nothing out again. */
 @Composable
-private fun Modifier.remote(shape: Shape, grow: Float = 1.07f, rim: Dp = 3.dp, onClick: () -> Unit): Modifier {
+private fun Modifier.remote(shape: Shape, grow: Float = 1.07f, rim: Dp = 3.dp, onLong: (() -> Unit)? = null, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val on by source.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (on) grow else 1f, spring(0.72f, 420f), label = "focus")
     return graphicsLayer { scaleX = scale; scaleY = scale }
-        .then(if (on) Modifier.border(rim, Color.White, shape) else Modifier)
-        .clip(shape).clickable(source, null, onClick = onClick)
+        .then(if (on) Modifier.border(rim, palette.text, shape) else Modifier)
+        .clip(shape).combinedClickable(source, null, onLongClick = onLong, onClick = onClick)
 }
 
+/** Everything a page of the television needs, and the menu a held OK opens for a song. */
+private val LocalPage = androidx.compose.runtime.staticCompositionLocalOf<PageData> { error("no page") }
+private fun PageData.menu(song: Song) { nav.sheet = Sheet.SongMenu(song) }
+
+/**
+ * The app on a television. The tabs, the bar and the player are laid out for a remote; every page opened from
+ * them, and every menu, is the phone's own, so whatever the phone can do is here as well.
+ */
 @Composable
-fun TvRoot(user: UserData, chosen: Settings, onLeave: () -> Unit) {
+fun TvRoot(nav: Nav, user: UserData, chosen: Settings, onLeave: () -> Unit) {
     val app = HaloApp.get()
     val catalog by app.library.catalog.collectAsState()
     val now by app.player.now.collectAsState()
-    var tab by remember { mutableStateOf(TvTab.HOME) }
-    val stack = remember { mutableStateListOf<Opened>() }
-    var player by remember { mutableStateOf(false) }
+    val data = PageData(catalog, user, now, nav, chosen)
+    var tab by remember { mutableStateOf(TvTab.entries[chosen.startTab.coerceIn(0, TvTab.SEARCH.ordinal)]) }
     val bar = remember { FocusRequester() }
-    var listed by remember { mutableStateOf(false) }
     var onBar by remember { mutableStateOf(true) }
-    val first = remember(tab, stack.lastOrNull()) { First() }
+    val first = remember(tab) { First() }
     val backdrop = rememberLayerBackdrop()
+    val everything = rememberLayerBackdrop()
     val saved = rememberSaveableStateHolder()
+    val deep = nav.stack.size > 1
+    val player = nav.playerOpen && now.song != null
+    val ambient = com.halo.music.ui.Ambient.open && now.song != null
+    val sheet = nav.sheet != null
+    val top = !deep && !player && !ambient && !sheet
     BackHandler {
         when {
-            player -> player = false
-            stack.isNotEmpty() -> stack.removeAt(stack.lastIndex)
+            nav.sheet != null -> nav.sheet = null
+            player -> nav.playerOpen = false
+            nav.back() -> Unit
             !onBar -> runCatching { bar.requestFocus() }
             tab != TvTab.HOME -> tab = TvTab.HOME
             else -> onLeave()
         }
     }
-    LaunchedEffect(Unit) { delay(120); runCatching { bar.requestFocus() } }
-    // A list that closes takes the focused song with it, so the bar has it next.
-    LaunchedEffect(stack.size) { if (stack.isNotEmpty()) listed = true else if (listed) { listed = false; delay(60); runCatching { bar.requestFocus() } } }
+    LaunchedEffect(Unit) { delay(120); if (top) runCatching { bar.requestFocus() } }
 
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var held by remember { mutableStateOf(false) }
+    val base = remember { FocusRequester() }
+    // Whatever lay over the tabs has gone and taken the focus with it: back to where the remote was, or else to the bar.
+    var was by remember { mutableStateOf(true) }
+    LaunchedEffect(top) {
+        if (top && !was) { delay(60); runCatching { base.requestFocus() }; delay(120); if (!held) runCatching { bar.requestFocus() } }
+        was = top
+    }
     // A box's pointer or a touch takes the focus away. The first key after it brings it back, to the bar.
     val keys = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Keyboard
-    LaunchedEffect(keys) { if (keys) { delay(60); if (!held) runCatching { bar.requestFocus() } } }
+    LaunchedEffect(keys) { if (keys) { delay(60); if (!held && top) runCatching { bar.requestFocus() } } }
 
+    com.halo.music.ui.AmbientWait(user.settings.ambientAfter > 0 && now.playing && player && !ambient && !sheet, user.settings.ambientAfter)
+    CompositionLocalProvider(LocalRemote provides true, LocalPage provides data) {
     // Left to itself, a press with nothing in its way wraps round and lets go of the focus. Here it stays where it is, and Up from the top goes to the bar.
-    val ambient = com.halo.music.ui.Ambient.open && now.song != null
-    com.halo.music.ui.AmbientWait(user.settings.ambientAfter > 0 && now.playing && player && !ambient, user.settings.ambientAfter)
     Box(Modifier.fillMaxSize().background(palette.page).onFocusChanged { held = it.hasFocus }.onPreviewKeyEvent { com.halo.music.ui.Ambient.touched(); false }.onKeyEvent { e ->
         val way = when (e.key) {
             Key.DirectionUp -> androidx.compose.ui.focus.FocusDirection.Up
@@ -190,53 +233,41 @@ fun TvRoot(user: UserData, chosen: Settings, onLeave: () -> Unit) {
             Key.DirectionRight -> androidx.compose.ui.focus.FocusDirection.Right
             else -> return@onKeyEvent false
         }
-        if (e.type == KeyEventType.KeyDown && !focus.moveFocus(way) && way == androidx.compose.ui.focus.FocusDirection.Up && !player && !onBar) runCatching { bar.requestFocus() }
+        if (e.type == KeyEventType.KeyDown && !focus.moveFocus(way) && way == androidx.compose.ui.focus.FocusDirection.Up && top && !onBar) runCatching { bar.requestFocus() }
         true
     }) {
-        // Under the open player nothing is drawn, and nothing can be reached.
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (player) 0f else 1f }.focusProperties { canFocus = !player }) {
-            AnimatedContent(tab to stack.lastOrNull(), Modifier.fillMaxSize().recordFor(backdrop, LocalGlass.current.mode != GlassMode.OFF).background(palette.page), transitionSpec = {
-                val way = if (targetState.first != initialState.first) (if (targetState.first > initialState.first) 1 else -1) else if (targetState.second != null) 1 else -1
+        Box(Modifier.fillMaxSize().then(if (sheet && LocalGlass.current.mode != GlassMode.OFF) Modifier.layerBackdrop(everything) else Modifier)) {
+        // Under a page or the open player nothing is drawn, and nothing can be reached.
+        val shut by rememberUpdatedState(!top)
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (player || deep) 0f else 1f }.focusRequester(base).focusProperties { onEnter = { if (shut) cancelFocusChange() } }.focusRestorer().focusGroup()) {
+            AnimatedContent(tab, Modifier.fillMaxSize().recordFor(backdrop, LocalGlass.current.mode != GlassMode.OFF).background(palette.page), transitionSpec = {
+                val way = if (targetState > initialState) 1 else -1
                 slideInHorizontally(tween(380, easing = Glide)) { way * it } togetherWith slideOutHorizontally(tween(380, easing = Glide)) { -way * it }
-            }, label = "tv") { (shown, opened) ->
+            }, label = "tv") { shown ->
                 val mine = remember { first }
-                androidx.compose.runtime.CompositionLocalProvider(LocalFirst provides mine) { saved.SaveableStateProvider(opened?.title ?: shown.name) {
-                    val open: (Opened) -> Unit = { stack += it }
-                    if (opened != null) ListPage(opened) else when (shown) {
-                        TvTab.HOME -> {
-                            LaunchedEffect(user.settings.online) { if (user.settings.online) app.homeFeed.refresh() }
-                            val feed by app.homeFeed.state.collectAsState()
-                            val recent = remember(catalog, user.history) { user.history.mapNotNull { catalog.byId[it] }.take(20) }
-                            Shelves("Home") {
-                                if (recent.isNotEmpty()) item("recent") { Songs("Recently Played", recent) }
-                                feedShelves(if (user.settings.online) feed.shelves else emptyList(), open)
-                                if (catalog.songs.isNotEmpty()) item("here") { Songs("On This TV", catalog.songs.take(40)) }
-                                if (feed.shelves.isEmpty() && recent.isEmpty() && catalog.songs.isEmpty()) item("none") { Note(if (feed.busy && user.settings.online) "One moment…" else feed.trouble ?: "Nothing here yet. Turn on YouTube Music in Settings, or connect a USB drive with songs.") }
-                            }
-                        }
-                        TvTab.NEW -> {
-                            LaunchedEffect(user.settings.online) { if (user.settings.online) app.newFeed.refresh() }
-                            val feed by app.newFeed.state.collectAsState()
-                            Shelves("New") { feedShelves(feed.shelves, open); if (feed.shelves.isEmpty()) item("none") { Note(if (feed.busy) "One moment…" else feed.trouble ?: "Nothing here yet.") } }
-                        }
-                        TvTab.LIBRARY -> Shelves("Library") {
-                            val all = catalog.songs + catalog.online
-                            val liked = all.filter { it.id in user.favourites }
-                            val kept = catalog.online.filter(app.downloads::has)
-                            if (liked.isNotEmpty()) item("liked") { Songs("Favourites", liked) }
-                            if (kept.isNotEmpty()) item("kept") { Songs("Downloads", kept) }
-                            user.playlists.forEach { list -> val songs = list.songs.mapNotNull { catalog.byId[it] }; if (songs.isNotEmpty()) item("list-${list.id}") { Songs(list.name, songs) } }
-                            catalog.albums.chunked(20).take(4).forEachIndexed { i, albums -> item("albums-$i") { Row(if (i == 0) "Albums" else "", albums, { it.songs.first() }, { it.title }, { it.artist }) { a -> open(Opened(a.title) { a.songs }) } } }
-                            if (all.isEmpty()) item("none") { Note("Songs you favourite, download or put in a playlist are kept here.") }
-                        }
-                        TvTab.SEARCH -> SearchPage(open)
-                        TvTab.SETTINGS -> SettingsPage(chosen)
+                CompositionLocalProvider(LocalFirst provides mine) { saved.SaveableStateProvider(shown.name) {
+                    when (shown) {
+                        TvTab.HOME -> HomeTab(data)
+                        TvTab.NEW -> NewTab(data)
+                        TvTab.LIBRARY -> LibraryTab(data)
+                        TvTab.SETTINGS -> SettingsTab(data)
+                        // These two are the phone's pages whole, with a ring for the remote.
+                        TvTab.RADIO -> RemoteArea(top, false, Modifier.fillMaxSize().focusRequester(mine.at), onTop = { runCatching { bar.requestFocus() } }) { RadioPage(data) }
+                        TvTab.SEARCH -> RemoteArea(top, false, Modifier.fillMaxSize(), onTop = { runCatching { bar.requestFocus() } }) { CompositionLocalProvider(com.halo.music.ui.LocalLead provides mine.at) { SearchPage(data) } }
                     }
                 } }
             }
-            TopBar(tab, now.song, backdrop, Modifier.align(Alignment.TopCenter).onFocusChanged { onBar = it.hasFocus }, bar, first.at, { stack.clear(); tab = it }) { player = true }
+            TopBar(tab, now.song, backdrop, Modifier.align(Alignment.TopCenter).onFocusChanged { onBar = it.hasFocus }, bar, first.at, { tab = it }) { nav.playerOpen = true }
         }
-        AnimatedVisibility(player && now.song != null, enter = slideInVertically(spring(1f, 195f)) { it }, exit = slideOutVertically(spring(1f, 260f)) { it }) { now.song?.let { OnArtwork { TvPlayer(it, now.playing, user, ambient) } } }
+        // The pages opened from a tab.
+        val pages = rememberSaveableStateHolder()
+        if (deep) RemoteArea(!player && !ambient && !sheet, true, Modifier.fillMaxSize().graphicsLayer { alpha = if (player) 0f else 1f }.background(palette.page)) {
+            AnimatedContent(nav.route, Modifier.fillMaxSize(), transitionSpec = {
+                val way = if (nav.forward) 1 else -1
+                slideInHorizontally(tween(380, easing = Glide)) { way * it } togetherWith slideOutHorizontally(tween(380, easing = Glide)) { -way * it }
+            }, label = "page") { route -> if (route !is Route.Root) pages.SaveableStateProvider("${nav.stack.indexOf(route)}/$route") { RoutePage(route, data) } }
+        }
+        AnimatedVisibility(player, enter = slideInVertically(spring(1f, 195f)) { it }, exit = slideOutVertically(spring(1f, 260f)) { it }) { now.song?.let { OnArtwork { TvPlayer(it, data, !player || ambient || sheet) } } }
         AnimatedVisibility(ambient, enter = fadeIn(tween(700)), exit = fadeOut(tween(260))) {
             val here = remember { FocusRequester() }
             LaunchedEffect(Unit) { delay(60); runCatching { here.requestFocus() } }
@@ -248,6 +279,10 @@ fun TvRoot(user: UserData, chosen: Settings, onLeave: () -> Unit) {
                 true
             }.focusRequester(here).focusable()) { now.song?.let { OnArtwork { com.halo.music.ui.AmbientPage(it, now.playing, user.settings, wide = true) } } }
         }
+        }
+        // Menus, over all of it.
+        RemoteArea(sheet, true, Modifier.fillMaxSize()) { Sheets(data, everything) }
+    }
     }
 }
 
@@ -267,14 +302,14 @@ private fun TopBar(tab: TvTab, song: Song?, backdrop: Backdrop, modifier: Modifi
     }.padding(top = 20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Box(Modifier.glass(backdrop, reach = 0.85f).height(54.dp).focusGroup()) {
             val at by animateFloatAsState(tab.ordinal.toFloat(), spring(0.78f, 380f), label = "bubble")
-            Box(Modifier.padding(4.dp).graphicsLayer { translationX = at * 108.dp.toPx() }.size(108.dp, 46.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White.copy(alpha = 0.16f)))
+            Box(Modifier.padding(4.dp).graphicsLayer { translationX = at * 102.dp.toPx() }.size(102.dp, 46.dp).clip(androidx.compose.foundation.shape.CircleShape).background(palette.text.copy(alpha = 0.16f)))
             Row(Modifier.padding(4.dp)) {
                 TvTab.entries.forEach { t ->
                     val source = remember { MutableInteractionSource() }
                     val on by source.collectIsFocusedAsState()
                     // Resting on a tab for a moment opens it, as on the living room boxes this sits beside.
                     LaunchedEffect(on) { if (on && t != tab) { delay(160); onTab(t) } }
-                    Row(Modifier.size(108.dp, 46.dp).then(if (on) Modifier.border(2.dp, Color.White, Capsule()) else Modifier).clip(androidx.compose.foundation.shape.CircleShape).then(if (t == tab) Modifier.focusRequester(bar) else Modifier)
+                    Row(Modifier.size(102.dp, 46.dp).then(if (on) Modifier.border(2.dp, palette.text, Capsule()) else Modifier).clip(androidx.compose.foundation.shape.CircleShape).then(if (t == tab) Modifier.focusRequester(bar) else Modifier)
                         .clickable(source, null) { onTab(t) }.semantics { contentDescription = t.title }, Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
                         Glyph(t.icon, 18.dp, if (t == tab) glass.accent else glass.contentColor)
                         Label(t.title, Type.Callout, if (t == tab) glass.accent else glass.contentColor)
@@ -282,7 +317,7 @@ private fun TopBar(tab: TvTab, song: Song?, backdrop: Backdrop, modifier: Modifi
                 }
             }
         }
-        if (song != null) Row(Modifier.remote(Capsule(), 1.04f, 2.dp, onPlayer).glass(backdrop, reach = 0.85f).height(54.dp).width(230.dp).padding(start = 9.dp, end = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        if (song != null) Row(Modifier.remote(Capsule(), 1.04f, 2.dp, { HaloApp.get().player.toggle() }, onPlayer).glass(backdrop, reach = 0.85f).height(54.dp).width(210.dp).padding(start = 9.dp, end = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Cover(song, Artwork.THUMB, Modifier.size(38.dp), 9.dp)
             Column { Label(song.title, Type.Callout); Label(song.artist, Type.Caption, palette.dim) }
         }
@@ -303,29 +338,138 @@ private fun Shelves(title: String, content: LazyListScope.() -> Unit) = androidx
 @Composable
 private fun Note(text: String) = Label(text, Type.Body, palette.dim, Modifier.padding(horizontal = Side, vertical = 60.dp), lines = 3)
 
-private fun LazyListScope.feedShelves(shelves: List<Shelf>, open: (Opened) -> Unit) = shelves.forEachIndexed { i, shelf ->
+private fun LazyListScope.feedShelves(shelves: List<Shelf>, data: PageData) = shelves.forEachIndexed { i, shelf ->
     item("feed-$i") {
-        Row(shelf.title, shelf.items, FeedItem::picture, { it.title }, { it.subtitle }) { item ->
-            val app = HaloApp.get()
-            if (item.song != null) app.player.radio(item.song) else item.browseId?.let { id -> open(Opened(item.title) { app.google.songs(id) }) }
-        }
+        Row(shelf.title, shelf.items, FeedItem::picture, { it.title }, { it.subtitle }, { it.song?.let(data::menu) }, { isArtist(it.browseId) }) { openItem(it, data) }
     }
 }
 
 @Composable
-private fun Songs(title: String, songs: List<Song>) = Row(title, songs, { it }, { it.title }, { it.artist }) { HaloApp.get().player.play(songs, songs.indexOf(it)) }
+private fun Songs(title: String, songs: List<Song>) { val data = LocalPage.current; Row(title, songs, { it }, { it.title }, { it.artist }, data::menu) { HaloApp.get().player.play(songs, songs.indexOf(it)) } }
+
+@Composable
+private fun Albums(title: String, albums: List<Album>) { val data = LocalPage.current; Row(title, albums, { it.songs.first() }, { it.title }, { it.artist }) { data.nav.open(Route.AlbumPage(it.id)) } }
+
+/** What pulling a page down does on a phone. */
+@Composable
+private fun Refresh(feed: Feed?) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    Choice("Refresh", "Looks for new songs and fetches this page again.", if (busy) "One moment…" else "") { if (!busy) scope.launch { busy = true; try { freshen(feed) } finally { busy = false } } }
+}
+
+@Composable
+private fun HomeTab(data: PageData) {
+    val app = HaloApp.get()
+    val catalog = data.catalog
+    val user = data.user
+    val online = user.settings.online
+    val session by app.google.session.collectAsState()
+    LaunchedEffect(online, session) { if (online) app.homeFeed.refresh() }
+    val feed by app.homeFeed.state.collectAsState()
+    val update by app.updates.state.collectAsState()
+    val recent = remember(catalog, user.history, online) { user.history.mapNotNull { catalog.byId[it] }.filter { online || it.remoteId == null }.take(20) }
+    val made = remember(catalog, user.favourites, user.history.firstOrNull(), online) { mixes(catalog, user, online) }
+    val artists = remember(catalog, user.plays) { catalog.artists.sortedByDescending { a -> a.songs.sumOf { (user.plays[it.id] ?: 0) * 10 } + a.songs.size }.take(20) }
+    Shelves("Home") {
+        (update as? com.halo.music.online.Updates.State.Found)?.let { found -> item("update") { Choice("Appy Music ${found.update.version} is out", "Your playlists and settings stay as they are.", "See What Is New") { data.nav.open(Route.SettingsPart(Part.UPDATES)) } } }
+        if (made.isNotEmpty()) item("made") { Row("Made for You", made, { it.covers.first() }, { it.title }, { it.reason }) { it.open() } }
+        if (recent.isNotEmpty()) item("recent") { Songs("Recently Played", recent) }
+        feedShelves(if (online) feed.shelves else emptyList(), data)
+        if (catalog.songs.isNotEmpty()) item("here") { Songs("On This TV", catalog.songs.take(40)) }
+        if (artists.isNotEmpty()) item("artists") { Row("Artists on This TV", artists, { it.songs.first() }, { it.name }, { "" }, round = { true }) { data.nav.open(Route.ArtistPage(it.name)) } }
+        artists.filter { it.albums.size > 1 }.take(2).forEach { a -> item("more-${a.name}") { Albums("More from ${a.name}", a.albums) } }
+        if (feed.shelves.isEmpty() && recent.isEmpty() && catalog.songs.isEmpty()) item("none") { Note(if (feed.busy && online) "One moment…" else feed.trouble ?: "Nothing here yet. Turn on YouTube Music in Settings, or connect a USB drive with songs.") }
+        item("refresh") { Refresh(app.homeFeed.takeIf { online }) }
+    }
+}
+
+@Composable
+private fun NewTab(data: PageData) {
+    val app = HaloApp.get()
+    val online = data.user.settings.online
+    val session by app.google.session.collectAsState()
+    LaunchedEffect(online, session) { if (online) app.newFeed.refresh() }
+    val feed by app.newFeed.state.collectAsState()
+    val latest = remember(data.catalog) { data.catalog.songs.sortedByDescending { it.addedAt }.take(24) }
+    val albums = remember(data.catalog) { data.catalog.albums.sortedByDescending { it.addedAt }.take(24) }
+    Shelves("New") {
+        if (online) feedShelves(feed.shelves, data)
+        if (latest.isNotEmpty()) item("latest") { Songs("New on This TV", latest) }
+        if (albums.isNotEmpty()) item("albums") { Albums("New Albums on This TV", albums) }
+        if (latest.isEmpty() && (feed.shelves.isEmpty() || !online)) item("none") { Note(if (feed.busy && online) "One moment…" else feed.trouble.takeIf { online } ?: "Nothing here yet.") }
+        item("refresh") { Refresh(app.newFeed.takeIf { online }) }
+    }
+}
+
+private class Place(val title: String, val icon: ImageVector, val route: Route)
+
+@Composable
+private fun LibraryTab(data: PageData) {
+    val app = HaloApp.get()
+    val catalog = data.catalog
+    val user = data.user
+    val online = user.settings.online
+    val session by app.google.session.collectAsState()
+    val downloaded by app.downloads.kept.collectAsState()
+    val all = remember(catalog) { catalog.songs + catalog.online }
+    val places = remember(online, session, catalog.genres.isEmpty()) { buildList {
+        add(Place("Playlists", Icons.Playlist, Route.Playlists))
+        add(Place("Import From a Link", Icons.Plus, Route.LinkPage()))
+        add(Place("Artists", Icons.Person, Route.Artists))
+        add(Place("Albums", Icons.Album, Route.Albums))
+        add(Place("Songs", Icons.Note, Route.SongsPage(SongKind.ALL)))
+        if (online) add(Place("From YT Music", Icons.Play, Route.SongsPage(SongKind.ONLINE)))
+        if (online && session != null) add(Place("YT Music Playlists", Icons.Playlist, Route.YouTubePlaylists))
+        add(Place("Downloads", Icons.Download, Route.SongsPage(SongKind.DOWNLOADS)))
+        add(Place("Favourites", Icons.StarFill, Route.SongsPage(SongKind.FAVOURITES)))
+        if (catalog.genres.isNotEmpty()) add(Place("Genres", Icons.Genre, Route.Genres))
+        add(Place("Replay", Icons.Repeat, Route.ReplayPage))
+    } }
+    val pins = remember(catalog, user) { user.pins.mapNotNull { pinView(it, catalog, user) } }
+    Shelves("Library") {
+        item("places") { Tiles(places) { data.nav.open(it.route) } }
+        if (pins.isNotEmpty()) item("pins") { Row("Pinned", pins, { it.cover }, { it.title }, { "" }, round = { it.round }) { data.nav.open(it.route) } }
+        val liked = all.filter { it.id in user.favourites }
+        val kept = catalog.online.filter { it.id in downloaded }
+        val lists = user.playlists.filter { it.songs.any(catalog.byId::containsKey) }
+        if (lists.isNotEmpty()) item("lists") { Row("Playlists", lists, { it.songs.firstNotNullOfOrNull(catalog.byId::get) }, { it.name }, { count(it.songs.size, "song") }) { data.nav.open(Route.PlaylistPage(it.id)) } }
+        if (liked.isNotEmpty()) item("liked") { Songs("Favourites", liked) }
+        if (kept.isNotEmpty()) item("kept") { Songs("Downloads", kept) }
+        catalog.albums.sortedByDescending { it.addedAt }.chunked(20).take(4).forEachIndexed { i, albums -> item("albums-$i") { Albums(if (i == 0) "Albums" else "", albums) } }
+        if (all.isEmpty()) item("none") { Note("Songs you favourite, download or put in a playlist are kept here.") }
+        item("refresh") { Refresh(null) }
+    }
+}
+
+/** The Library's places, as a row of tiles. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Tiles(places: List<Place>, onPick: (Place) -> Unit) {
+    val first = LocalFirst.current
+    val leads = remember(first) { first.claim("places") }
+    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides Plain) { LazyRow(Modifier.fillMaxWidth().focusRestorer(), contentPadding = PaddingValues(horizontal = Side, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        itemsIndexed(places) { i, place ->
+            Column((if (leads && i == 0) Modifier.focusRequester(first.at) else Modifier).remote(Round(18.dp), 1.05f) { onPick(place) }.background(palette.card).size(152.dp, 92.dp).padding(14.dp), Arrangement.SpaceBetween) {
+                Glyph(place.icon, 26.dp, palette.accent)
+                Label(place.title, Type.Callout)
+            }
+        }
+    } }
+}
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun <T> Row(title: String, things: List<T>, cover: (T) -> Song, name: (T) -> String, about: (T) -> String, onPick: (T) -> Unit) = Column(Arrangement.spacedBy(8.dp)) {
+private fun <T> Row(title: String, things: List<T>, cover: (T) -> Song?, name: (T) -> String, about: (T) -> String, onLong: (T) -> Unit = {}, round: (T) -> Boolean = { false }, onPick: (T) -> Unit) = Column(Arrangement.spacedBy(8.dp)) {
     val first = LocalFirst.current
     val leads = remember(first) { first.claim(title) }
     if (title.isNotEmpty()) Label(title, Type.Title, modifier = Modifier.padding(horizontal = Side))
     // Room around the cards, so the one in focus can grow without being cut.
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides Plain) { LazyRow(Modifier.fillMaxWidth().focusRestorer(), contentPadding = PaddingValues(horizontal = Side, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         itemsIndexed(things) { i, thing ->
+            val circle = round(thing)
             Column(Modifier.width(148.dp)) {
-                Box(Modifier.size(148.dp).then(if (leads && i == 0) Modifier.focusRequester(first.at) else Modifier).remote(Round(14.dp)) { onPick(thing) }) { Cover(cover(thing), Artwork.CARD, Modifier.fillMaxSize(), 14.dp) }
+                Box(Modifier.size(148.dp).then(if (leads && i == 0) Modifier.focusRequester(first.at) else Modifier).remote(if (circle) androidx.compose.foundation.shape.CircleShape else Round(14.dp), onLong = { onLong(thing) }) { onPick(thing) }) { Cover(cover(thing), Artwork.CARD, Modifier.fillMaxSize(), if (circle) 0.dp else 14.dp, border = !circle) }
                 Label(name(thing), Type.Callout, modifier = Modifier.padding(top = 10.dp))
                 Label(about(thing), Type.Caption, palette.dim)
             }
@@ -337,154 +481,48 @@ private fun <T> Row(title: String, things: List<T>, cover: (T) -> Song, name: (T
 private fun Column(arrangement: Arrangement.Vertical, content: @Composable () -> Unit) = Column(verticalArrangement = arrangement) { content() }
 
 @Composable
-private fun SongLine(song: Song, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(modifier.fillMaxWidth().padding(horizontal = Side - 12.dp).remote(Round(14.dp), 1.015f, 2.dp, onClick).padding(horizontal = 12.dp, vertical = 7.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-    Cover(song, Artwork.THUMB, Modifier.size(50.dp), 9.dp)
-    Column(Modifier.weight(1f)) { Label(song.title); Label(song.artist, Type.Callout, palette.dim) }
-    if (song.durationMs > 0) Label("%d:%02d".format(song.durationMs / 60_000, song.durationMs / 1000 % 60), Type.Callout, palette.dim)
-}
-
-@Composable
-private fun ListPage(opened: Opened) {
-    val songs by produceState<Result<List<Song>>?>(null, opened) { value = try { Result.success(opened.songs()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) } }
-    val first = LocalFirst.current.at
-    LaunchedEffect(songs) { if (songs?.getOrNull()?.isNotEmpty() == true) { delay(120); runCatching { first.requestFocus() } } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 92.dp, bottom = 48.dp)) {
-        item("title") { Label(opened.title, Type.Hero, modifier = Modifier.padding(horizontal = Side, vertical = 10.dp)) }
-        val list = songs?.getOrNull()
-        if (list == null) item("wait") { Note(songs?.exceptionOrNull()?.let { "That did not open: ${it.message ?: "no connection"}" } ?: "One moment…") }
-        else itemsIndexed(list) { i, song -> SongLine(song, if (i == 0) Modifier.focusRequester(first) else Modifier) { HaloApp.get().player.play(list, i) } }
-    }
-}
-
-@Composable
-private fun SearchPage(open: (Opened) -> Unit) {
-    val first = LocalFirst.current.at
+private fun SettingsTab(data: PageData) {
     val app = HaloApp.get()
-    var typed by remember { mutableStateOf("") }
-    var asked by remember { mutableStateOf("") }
-    val prefs by app.store.data.collectAsState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var category by remember { mutableStateOf(0) }
-    var lists by remember { mutableStateOf(emptyList<Pair<String,String>>()) }
-    var other by remember { mutableStateOf(emptyList<com.halo.music.online.LinkedTrack>()) }
-    val found by produceState<Result<List<Song>>?>(null, asked, category, prefs.settings.musicOnly, prefs.settings.jioSaavn) {
-        lists = emptyList()
-        other = emptyList()
-        value = null
-        if (asked.isNotBlank()) value = try { if (category == 1 || category == 2 && !prefs.settings.musicOnly) {
-                val results = app.youtube.categories(asked, category == 2)
-                lists = results.second
-                Result.success(results.first)
-            }
-            else {
-                val merged = app.youtube.combined(asked, prefs.settings.jioSaavn, app.sources)
-                other = merged.second
-                Result.success(merged.first)
-            } } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
-    }
-    // What is typed is looked for once the typing rests, so the remote needs no separate button.
-    LaunchedEffect(typed) { delay(700); asked = typed.trim() }
-    // Whoever the search is about comes first, with their own lists.
-    val about by produceState<com.halo.music.account.Found?>(null, asked) {
-        value = null
-        if (asked.length > 1) value = try { app.google.search(asked, com.halo.music.account.Narrow.ALL) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-    }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 92.dp, bottom = 48.dp)) {
-        item("field") {
-            var on by remember { mutableStateOf(false) }
-            BasicTextField(typed, { typed = it }, Modifier.padding(horizontal = Side, vertical = 14.dp).fillMaxWidth().focusRequester(first).onFocusChanged { on = it.isFocused }, singleLine = true, textStyle = Type.Title.copy(color = palette.text), cursorBrush = SolidColor(palette.accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { asked = typed.trim(); defaultKeyboardAction(ImeAction.Done) })) { field ->
-                Row(Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(palette.field).then(if (on) Modifier.border(2.dp, Color.White, Capsule()) else Modifier).padding(horizontal = 22.dp).height(58.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                    Glyph(Icons.Search, 24.dp, palette.dim)
-                    Box(Modifier.weight(1f)) { if (typed.isEmpty()) Label("Songs and artists", Type.Title, palette.dim); field() }
-                }
-            }
-        }
-        item { Choice("Search results", "Press to switch category", listOf("Songs","Playlists","Videos")[category]) {
-            category = (category + 1) % (if (prefs.settings.musicOnly) 2 else 3)
-        } }
-        about?.takeIf { category == 0 && it.top?.kind == com.halo.music.account.Narrow.ARTISTS }?.let { found ->
-            val artist = found.top!!
-            item("artist") { Choice(artist.title, artist.about.ifEmpty { "Artist" }, "Shuffle") { scope.playList(found.lists?.shuffle, found.topSongs) {} } }
-            item("artist-mix") { Choice("${artist.title} Mix", "Their songs, and others like them", "Play") { scope.playList(found.lists?.mix, found.topSongs) {} } }
-            item("artist-songs") { Choice("Songs by ${artist.title}", "Most played first", "Open") { open(Opened(artist.title) { app.google.artist(artist.browseId!!).let { page -> page.allSongs?.let { app.google.songs(it) }.orEmpty().ifEmpty { page.songs } } }) } }
-        }
-        itemsIndexed(lists) { _, list ->
-            Choice(list.first, "YouTube Music", "Play") {
-                scope.launch {
-                    runCatching { app.youtube.playlist(list.second) }.onSuccess { foundList ->
-                        app.player.play(foundList.tracks.mapNotNull { it.song })
-                    }
-                }
-            }
-        }
-        val list = found?.getOrNull()
-        when {
-            asked.isBlank() -> item("hint") { Note("Press OK to type, or use the microphone on your remote's keyboard.") }
-            found == null -> item("wait") { Note("Looking…") }
-            list.isNullOrEmpty() && other.isEmpty() && lists.isEmpty() && about?.empty != false -> item("none") { Note("Nothing was found for \u201c$asked\u201d.") }
-            else -> {
-                itemsIndexed(list.orEmpty()) { _, song -> SongLine(song) { app.player.radio(song) } }
-                itemsIndexed(other) { _, track ->
-                    Choice(track.title, track.artist, "Play") { scope.launch { runCatching { app.playNamed(track) } } }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsPage(s: Settings) {
-    val app = HaloApp.get()
+    val s = data.chosen
+    val nav = data.nav
     val context = androidx.compose.ui.platform.LocalContext.current
     val session by app.google.session.collectAsState()
-    val attached by Dac.attached.collectAsState()
+    val dac by Dac.attached.collectAsState()
+    val asleep by app.player.sleepAt.collectAsState()
     fun set(change: (Settings) -> Settings) = app.store.settings(change)
     @Composable fun Switch(title: String, about: String, on: Boolean, change: (Boolean) -> Unit) = Choice(title, about, if (on) "On" else "Off") { change(!on) }
+    @Composable fun Open(title: String, about: String, route: Route, value: String = "") = Choice(title, about, value) { nav.open(route) }
+    @Composable fun Head(title: String) = Label(title, Type.Title, modifier = Modifier.padding(start = Side, end = Side, top = 16.dp, bottom = 4.dp))
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 92.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item { Label("Settings", Type.Hero, modifier = Modifier.padding(horizontal = Side, vertical = 10.dp)) }
         item { Choice("YouTube Music", "Your playlists and home feed. A keyboard makes signing in easier.", if (session == null) "Sign In" else "Sign Out", Modifier.focusRequester(LocalFirst.current.at)) { if (session == null) context.startActivity(android.content.Intent(context, com.halo.music.account.LoginActivity::class.java)) else app.google.signOut() } }
         item { Switch("Local Music Only", "Plays just the songs on this TV and its USB drives, and contacts nothing.", s.localOnly) { v -> set { it.copy(online = !v) } } }
-        item { Switch("Music only", "Exclude videos in Search.", s.musicOnly) { v -> set { it.copy(musicOnly = v) } } }
         item { Switch("Automix", "Mixes one song into the next like a DJ.", s.automix) { v -> set { it.copy(automix = v) } } }
-        item { Switch("Even Loudness", "Turns loud songs down to match the rest.", s.normalize) { v -> set { it.copy(normalize = v) } } }
         item { Switch("Liquid Glass", "The bar bends the page behind it. Off is lighter for a slower TV.", s.glassMode != 2) { v -> set { it.withGlass(v) } } }
-        item { Switch("Auto Optimise", "Lightens effects by itself while frames are being dropped.", s.autoOptimise) { v -> set { it.copy(autoOptimise = v) } } }
-        item { Switch("Moving Background", "The colours behind the player drift.", s.movingBackdrop) { v -> set { it.copy(movingBackdrop = v) } } }
-        item { Switch("Lyrics Word Fill", "Each word lights up as it is sung.", s.lyricMotion) { v -> set { it.copy(lyricMotion = v) } } }
-        item { Choice("Ambient Mode", "The time, the cover and the words, once the open player has been left alone.", if (s.ambientAfter == 0) "Off" else "${s.ambientAfter} min") { val steps = listOf(0, 1, 2, 5, 10); set { it.copy(ambientAfter = steps[(steps.indexOf(it.ambientAfter) + 1) % steps.size]) } } }
-        item { Switch("Ambient Motion", "In Ambient Mode the sound runs around the cover and the cover moves with the beat.", s.ambientMotion) { v -> set { it.copy(ambientMotion = v) } } }
-        item { Label("DAC and Output", Type.Title, modifier = Modifier.padding(horizontal = Side)) }
-        item { Switch("Prefer USB DAC", "Route audio through USB when connected.", s.preferUsb) { v -> set { it.copy(preferUsb = v) } } }
-        val device = attached
-        if (device != null && s.dacs.none { it.key == device.key }) {
-            item { Choice("Add " + device.name, "Lower amplifier volume before first use.", "Add") { Dac.add(device) } }
-        } else if (s.dacs.isEmpty()) item { Note("Connect a USB DAC to save its settings.") }
-        s.dacs.forEach { dac ->
-            item("name-" + dac.key) {
-                var name by remember(dac.key) { mutableStateOf(dac.name) }
-                var focused by remember { mutableStateOf(false) }
-                BasicTextField(name, { name = it; if (it.isNotBlank()) Dac.update(dac.key) { old -> old.copy(name = it.trim()) } },
-                    Modifier.padding(horizontal = Side).fillMaxWidth().onFocusChanged { focused = it.isFocused }
-                        .border(2.dp, if (focused) Color.White else palette.field, Capsule()).padding(16.dp),
-                    singleLine = true, textStyle = Type.Title.copy(color = palette.text), cursorBrush = SolidColor(palette.accent))
-            }
-            item("driver-" + dac.key) {
-                Choice("Driver", if (device?.key == dac.key) "Connected" else "Disconnected", Dac.way(dac.way).title) {
-                    val ways = listOf(0, 1, 3).filter { Dac.way(it).offered }
-                    Dac.update(dac.key) { it.copy(way = ways[(ways.indexOf(it.way) + 1) % ways.size]) }
-                }
-            }
-            if (dac.way != 0) item { Switch("Convert unsupported rates", "Use the best available sample rate.", dac.convert) { v -> Dac.update(dac.key) { it.copy(convert = v) } } }
-            if (dac.way == 1) item { Switch("Allow fixed level", "Can play at full volume. Lower the amplifier first.", dac.fixed) { v -> Dac.update(dac.key) { it.copy(fixed = v) } } }
-            item("remove-" + dac.key) { Choice("Remove " + dac.name, "Forget saved output settings.", "Remove") { Dac.remove(dac.key) } }
-        }
-        item { Label("Appy Music ${com.halo.music.BuildConfig.VERSION_NAME}", Type.Caption, palette.dim, Modifier.padding(horizontal = Side, vertical = 14.dp)) }
+        item { Head("Your App") }
+        item { Open("Accounts", "YouTube Music, Spotify, Last.fm and ListenBrainz.", Route.AccountsPage) }
+        item { Open("Music Sources", "Lossless add-ons, and music servers of your own.", Route.SourcesPage) }
+        item { Open("Replay", "What you have listened to most.", Route.ReplayPage) }
+        item { Head("Listening") }
+        item { Open("Playback", "Mix length, videos, and what plays when the queue ends.", Route.SettingsPart(Part.PLAYBACK)) }
+        item { Open("Sound and Equaliser", "Quality, equaliser, speed, pitch and karaoke.", Route.SoundPage) }
+        item { Open("DAC and Output", "USB DACs, each with its own settings.", Route.SettingsPart(Part.DAC), if (Dac.use(s, dac).way == 0) "Off" else "On") }
+        item { Open("Lyrics", "Size, timing and where they come from.", Route.SettingsPart(Part.LYRICS)) }
+        item { Choice("Sleep Timer", "Music fades out when the time is up.", if (asleep == null) "Off" else "On") { nav.sheet = Sheet.SleepTimer } }
+        item { Head("Look and Feel") }
+        item { Open("Appearance", "Glass, colours and layout.", Route.SettingsPart(Part.LOOK)) }
+        item { Open("Now Playing", "Background, cover and Ambient Mode.", Route.SettingsPart(Part.PLAYER)) }
+        item { Open("Performance", "Frame rate, and a switch for each heavy effect.", Route.SettingsPart(Part.PERFORMANCE)) }
+        item { Head("Music and Data") }
+        item { Open("Music", "What is looked for, and what is left out.", Route.SettingsPart(Part.MUSIC)) }
+        item { Open("Data and Storage", "Downloads, streamed songs and the room they take.", Route.SettingsPart(Part.STORAGE)) }
+        item { Open("Backup and Proxy", "Playlists, favourites, history and settings in one file.", Route.ConnectionPage) }
+        item { Open("Updates and About", "Looks for a newer version.", Route.SettingsPart(Part.UPDATES), com.halo.music.BuildConfig.VERSION_NAME) }
     }
 }
 
 @Composable
-private fun Choice(title: String, about: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(modifier.padding(horizontal = Side).fillMaxWidth().remote(Round(18.dp), 1.015f, 2.dp, onClick).background(palette.card).padding(horizontal = 20.dp, vertical = 13.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+private fun Choice(title: String, about: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(modifier.padding(horizontal = Side).fillMaxWidth().remote(Round(18.dp), 1.015f, 2.dp, onClick = onClick).background(palette.card).padding(horizontal = 20.dp, vertical = 13.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
     Column(Modifier.weight(1f)) { Label(title); Label(about, Type.Callout, palette.dim) }
     Label(value, Type.Body, palette.accent)
 }
@@ -492,54 +530,127 @@ private fun Choice(title: String, about: String, value: String, modifier: Modifi
 // ---- The player ----------------------------------------------------------------
 
 @Composable
-private fun TvPlayer(song: Song, playing: Boolean, user: UserData, covered: Boolean) {
+private fun TvPlayer(song: Song, data: PageData, covered: Boolean) {
     val player = HaloApp.get().player
+    val store = HaloApp.get().store
+    val playing = data.now.playing
+    val s = data.user.settings
     val mix by player.mix.collectAsState()
     val loading by player.loading.collectAsState()
     val backdrop = rememberLayerBackdrop()
     val first = remember { FocusRequester() }
+    val shut by rememberUpdatedState(covered)
     var at by remember { mutableFloatStateOf(0f) }
     var place by remember { mutableStateOf("" to "") }
     var held by remember { mutableStateOf(false) }
+    var queue by remember { mutableStateOf(false) }
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(s.keepAwake) { view.keepScreenOn = s.keepAwake; onDispose { view.keepScreenOn = false } }
     // Asked for until it is there: on a slow box the player may not be laid out yet, and without it the remote does nothing.
-    LaunchedEffect(covered) { if (!covered) for (i in 1..25) { delay(80); if (held) break; runCatching { first.requestFocus() } } }
+    // It is watched after that too, since a song that leaves the queue takes the focus with it.
+    LaunchedEffect(covered) { while (!covered) { delay(80); if (!held) runCatching { first.requestFocus() } } }
     LaunchedEffect(song.id) { while (true) { val p = player.positionMs; val d = player.durationMs.coerceAtLeast(1); at = (p / d.toFloat()).coerceIn(0f, 1f); place = clock(p) to "-" + clock(d - p); delay(250) } }
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().recordFor(backdrop, LocalGlass.current.mode != GlassMode.OFF)) { FluidArtwork(song, playing && user.settings.movingBackdrop, Modifier.fillMaxSize()) }
-        Row(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 40.dp), Arrangement.spacedBy(56.dp), Alignment.CenterVertically) {
-            Column(Modifier.width(330.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+    val canvas by produceState<String?>(null, song.id, s.musicOnly, s.online, s.onlineCanvas, data.user.canvases[song.id]) {
+        value = if (s.musicOnly) null else data.user.canvases[song.id] ?: if (s.online && s.onlineCanvas) runCatching { com.halo.music.online.OnlineCanvas.find(song) }.getOrNull() else null
+    }
+    var live by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().onFocusChanged { held = it.hasFocus }.focusProperties { onEnter = { if (shut) cancelFocusChange() } }.focusGroup()) {
+        Box(Modifier.fillMaxSize().recordFor(backdrop, LocalGlass.current.mode != GlassMode.OFF)) {
+            PlayerBackdrop(song, data, true)
+            mix?.let { m -> if (s.mixAmbient && s.backdrop != 3 && m.to.id != song.id) MixAmbient(m, Modifier.fillMaxSize()) }
+        }
+        Row(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 30.dp), Arrangement.spacedBy(56.dp), Alignment.CenterVertically) {
+            Column(Modifier.width(330.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
                 val scale by animateFloatAsState(if (playing) 1f else 0.88f, spring(0.86f, 190f), label = "cover")
-                Box(Modifier.size(270.dp).graphicsLayer { scaleX = scale; scaleY = scale; shadowElevation = 24.dp.toPx(); shape = Round(18.dp); clip = true }) { AnimatedContent(song, transitionSpec = { fadeIn(tween(420)) togetherWith fadeOut(tween(420)) }, label = "art") { Cover(it, Artwork.FULL, Modifier.fillMaxSize(), 0.dp, border = false) } }
+                val record = s.coverShape == 1
+                val art: Shape = if (record) androidx.compose.foundation.shape.CircleShape else Round(s.coverCorner.coerceAtMost(40f).dp)
+                val turn by produceState(0f, record && playing && !s.reduceMotion) { if (record && playing && !s.reduceMotion) while (true) { com.halo.music.ui.calmFrame(30); value = (value + 0.7f) % 360f } }
+                Box(Modifier.size(222.dp).graphicsLayer { scaleX = scale; scaleY = scale; rotationZ = if (record) turn else 0f; shadowElevation = 24.dp.toPx(); shape = art; clip = true }) {
+                    AnimatedContent(song, transitionSpec = { fadeIn(tween(420)) togetherWith fadeOut(tween(420)) }, label = "art") { Cover(it, Artwork.FULL, Modifier.fillMaxSize(), 0.dp, border = false) }
+                    canvas?.let { CanvasVideo(it, playing, Modifier.fillMaxSize()) { on -> live = on } }
+                }
                 Column(Modifier.fillMaxWidth()) {
                     Label(song.title, Type.Title)
-                    Label(if (mix != null) "Mixing" else if (loading) "Loading…" else song.artist, Type.Body, palette.dim)
+                    Label(mix?.let { "Mixing into ${it.to.title}" } ?: if (loading) "Loading…" else song.artist, Type.Body, palette.dim)
+                    if (s.stats) { val stats by produceState("", song) { while (true) { value = player.stats(); delay(1_000) } }; Label(stats, Type.Caption, palette.dim) }
                 }
-                Column(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth().height(6.dp).drawBehind {
-                        val r = CornerRadius(size.height / 2)
-                        drawRoundRect(Color.White.copy(alpha = 0.25f), cornerRadius = r)
-                        drawRoundRect(Color.White.copy(alpha = 0.95f), size = Size(size.width * at, size.height), cornerRadius = r)
-                    })
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceBetween) { Label(place.first, Type.Caption, palette.dim); Label(place.second, Type.Caption, palette.dim) }
-                }
-                Row(Modifier.onFocusChanged { held = it.hasFocus }.focusGroup(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    val loved = song.id in user.favourites
-                    Knob(if (loved) Icons.StarFill else Icons.Star, "Favourite", 42.dp, backdrop) { HaloApp.get().store.toggleFavourite(song.id) }
+                Seek(at, place) { by -> player.scrubTo((player.positionMs + by).coerceIn(0, (player.durationMs - 1_000).coerceAtLeast(0))) }
+                Row(Modifier.focusGroup(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    Knob(Icons.Shuffle, if (data.now.shuffle) "Shuffle on" else "Shuffle off", 42.dp, backdrop, on = data.now.shuffle) { player.toggleShuffle() }
                     Knob(Icons.Backward, "Previous", 48.dp, backdrop) { player.previous() }
-                    Knob(if (playing) Icons.Pause else Icons.Play, if (playing) "Pause" else "Play", 62.dp, backdrop, Modifier.focusRequester(first)) { player.toggle() }
+                    Knob(if (playing) Icons.Pause else Icons.Play, if (playing) "Pause" else "Play", 60.dp, backdrop, Modifier.focusRequester(first)) { player.toggle() }
                     Knob(Icons.Forward, "Next", 48.dp, backdrop) { player.next() }
+                    Knob(if (data.now.repeat == Repeat.ONE) Icons.RepeatOne else Icons.Repeat, when (data.now.repeat) { Repeat.OFF -> "Repeat off"; Repeat.ONE -> "Repeat this song"; else -> "Repeat all" }, 42.dp, backdrop, on = data.now.repeat != Repeat.OFF) { player.cycleRepeat() }
+                }
+                Row(Modifier.focusGroup(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    val loved = song.id in data.user.favourites
+                    Knob(if (loved) Icons.StarFill else Icons.Star, if (loved) "Remove from Favourites" else "Favourite", 42.dp, backdrop) { store.toggleFavourite(song.id) }
                     Knob(Icons.Automix, "Mix into the next song now", 42.dp, backdrop) { player.mixNow() }
+                    Knob(if (queue) Icons.Lyrics else Icons.Queue, if (queue) "Lyrics" else "Queue", 42.dp, backdrop) { queue = !queue }
                     Knob(Icons.Ambient, "Ambient Mode", 42.dp, backdrop) { com.halo.music.ui.Ambient.open = true }
+                    Knob(Icons.More, "More", 42.dp, backdrop) { data.nav.sheet = Sheet.SongMenu(song, player = true) }
                 }
             }
+            if (queue) TvQueue(data, backdrop, Modifier.weight(1f).fillMaxHeight())
             // For reading, not for the remote: the lines would catch every press on the way past.
-            Box(Modifier.weight(1f).fillMaxHeight().focusProperties { canFocus = false }) { LyricsPane(song, user.settings) }
+            else Box(Modifier.weight(1f).fillMaxHeight().focusProperties { canFocus = false }) { LyricsPane(song, s) }
+        }
+    }
+}
+
+/** The timeline. Left and Right go ten seconds back and on, and further the longer they are held. */
+@Composable
+private fun Seek(at: Float, place: Pair<String, String>, onMove: (Long) -> Unit) {
+    var on by remember { mutableStateOf(false) }
+    var run by remember { mutableStateOf(0) }
+    val high by animateDpAsState(if (on) 11.dp else 6.dp, spring(0.63f, 511f), label = "seek")
+    Column(Modifier.fillMaxWidth().onFocusChanged { on = it.isFocused }.semantics { contentDescription = "Position" }.onKeyEvent { e ->
+        val way = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> return@onKeyEvent false }
+        if (e.type == KeyEventType.KeyDown) { onMove(way * if (run++ > 8) 30_000L else 10_000L) } else run = 0
+        true
+    }.focusable()) {
+        Box(Modifier.fillMaxWidth().height(12.dp), Alignment.Center) { Box(Modifier.fillMaxWidth().height(high).drawBehind {
+            val r = CornerRadius(size.height / 2)
+            drawRoundRect(Color.White.copy(alpha = 0.25f), cornerRadius = r)
+            drawRoundRect(Color.White.copy(alpha = 0.95f), size = Size(size.width * at, size.height), cornerRadius = r)
+        }) }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
+            Label(place.first, Type.Caption, palette.dim)
+            if (on) Label("Left or Right to move", Type.Caption, palette.text)
+            Label(place.second, Type.Caption, palette.dim)
+        }
+    }
+}
+
+/** What plays next. OK goes to a song, and held it opens the song's menu, which can also move it. */
+@Composable
+private fun TvQueue(data: PageData, backdrop: Backdrop, modifier: Modifier) {
+    val player = HaloApp.get().player
+    val store = HaloApp.get().store
+    val s = data.user.settings
+    val next = remember(data.now.queue, data.now.index) { data.now.queue.drop(data.now.index + 1) }
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Label("Playing Next", Type.Title, modifier = Modifier.weight(1f))
+            Knob(Icons.Infinity, if (s.autoplay) "Autoplay on" else "Autoplay off", 42.dp, backdrop, on = s.autoplay) { store.settings { it.copy(autoplay = !it.autoplay) } }
+            Knob(Icons.Automix, if (s.automix) "Automix on" else "Automix off", 42.dp, backdrop, on = s.automix) { store.settings { it.copy(automix = !it.automix) } }
+        }
+        if (next.isEmpty()) Label("Nothing after this song.", Type.Body, palette.dim, Modifier.padding(vertical = 10.dp))
+        else Label("Hold OK on a song to move or remove it.", Type.Caption, palette.dim, Modifier.padding(bottom = 6.dp))
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 6.dp)) {
+            itemsIndexed(next, key = { _, q -> q.uid }) { _, item ->
+                Row(Modifier.fillMaxWidth().remote(Round(14.dp), 1.01f, 2.dp, { data.nav.sheet = Sheet.SongMenu(item.song, queueUid = item.uid) }) { player.jumpTo(item.uid) }.padding(horizontal = 10.dp, vertical = 7.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                    Cover(item.song, Artwork.THUMB, Modifier.size(46.dp), 8.dp)
+                    Column(Modifier.weight(1f)) { Label(item.song.title); Label(item.song.artist, Type.Callout, palette.dim) }
+                    if (item.song.durationMs > 0) Label(clock(item.song.durationMs), Type.Callout, palette.dim)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun Knob(icon: ImageVector, label: String, size: Dp, backdrop: Backdrop, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    Box(modifier.remote(Capsule(), 1.12f, 2.dp, onClick).glass(backdrop, reach = 0.5f).size(size).semantics { contentDescription = label }, Alignment.Center) { Glyph(icon, size * 0.44f) }
+private fun Knob(icon: ImageVector, label: String, size: Dp, backdrop: Backdrop, modifier: Modifier = Modifier, on: Boolean = false, onClick: () -> Unit) =
+    Box(modifier.remote(Capsule(), 1.12f, 2.dp, onClick = onClick).glass(backdrop, reach = 0.5f).then(if (on) Modifier.background(Color.White.copy(alpha = 0.88f)) else Modifier).size(size).semantics { contentDescription = label }, Alignment.Center) { Glyph(icon, size * 0.44f, if (on) Color(0xFF26262A) else palette.text) }
 
 private fun clock(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)

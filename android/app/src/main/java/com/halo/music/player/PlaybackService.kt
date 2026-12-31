@@ -22,7 +22,7 @@ class PlaybackService : MediaSessionService() {
             DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_note) },
         )
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java).putExtra(MainActivity.OPEN_PLAYER, true),
+            this, 0, Intent(this, HaloApp.home(this)).putExtra(MainActivity.OPEN_PLAYER, true),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         session = MediaSession.Builder(this, HaloApp.get().player).setSessionActivity(open).build()

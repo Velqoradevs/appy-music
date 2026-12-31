@@ -39,16 +39,17 @@ fun ConnectionPage(data: PageData) {
     }
     var found by remember { mutableStateOf<String?>(null) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { from ->
-        if (from != null) report("Backup read. Tap Replace to use it.") { found = context.contentResolver.openInputStream(from)!!.use { it.readBytes().decodeToString() } }
+        if (from != null) report("Backup read. Choose Replace to use it.") { found = context.contentResolver.openInputStream(from)!!.use { it.readBytes().decodeToString() } }
     }
+    val remote = LocalRemote.current
     InnerPage("Backup and Proxy", data) {
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Group("BACKUP") {
                     Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
                         Label("Playlists, favourites, history and settings in one file. Accounts, passwords and sources are left out, and so are the songs themselves.", Type.Caption, palette.dim, lines = 4)
-                        Pill("Save a Backup", null, Modifier.fillMaxWidth(), Color.White, palette.accent) { save.launch("appy-music-backup.json") }
-                        if (found == null) Pill("Restore a Backup", null, Modifier.fillMaxWidth(), palette.text) { open.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }
+                        Pill("Save a Backup", null, Modifier.fillMaxWidth(), Color.White, palette.accent) { if (remote) report("Saved in the Download folder of this TV") { TvBackup.save(context, app.store.export()) } else save.launch("appy-music-backup.json") }
+                        if (found == null) Pill("Restore a Backup", null, Modifier.fillMaxWidth(), palette.text) { if (remote) report("Backup read. Choose Replace to use it.") { found = TvBackup.read(context) } else open.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }
                         else {
                             Label("This replaces the playlists, favourites, history and settings that are here now.", Type.Callout, lines = 3)
                             Pill("Replace What Is Here", null, Modifier.fillMaxWidth()) { val text = found!!; found = null; report("Restored") { app.store.restore(text) } }

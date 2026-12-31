@@ -75,7 +75,8 @@ fun SettingsPage(data: PageData) {
             Group("LOOK AND FEEL") {
                 Place(Icons.New, "Appearance") { nav.open(Route.SettingsPart(Part.LOOK)) }
                 Place(Icons.Play, "Now Playing") { nav.open(Route.SettingsPart(Part.PLAYER)) }
-                Place(Icons.Note, "App Icon") { nav.open(Route.SettingsPart(Part.ICON)) }
+                // A television shows the app's banner, which there is one of.
+                if (!LocalRemote.current) Place(Icons.Note, "App Icon") { nav.open(Route.SettingsPart(Part.ICON)) }
                 Place(Icons.Forward, "Performance") { nav.open(Route.SettingsPart(Part.PERFORMANCE)) }
             }
         }
@@ -231,7 +232,7 @@ private fun LookPart(data: PageData) {
                 }
                 if (s.glassMode != 2) {
                     Toggle("Smooth Glass", "The same liquid glass, moving to a quicker version only when a phone cannot keep up. Off, it is always the original, whatever it costs.", !s.keepGlass) { on -> store.settings { it.copy(keepGlass = !on, glassMode = if (on) it.glassMode else 0) } }
-                    if (s.dock == 0 || s.dock == 4) Toggle("Glass on Hold and Slide", "Hold the tab bar and slide along it, and its bubble becomes liquid glass under your finger. A tap only moves it across.", s.tabLens) { on -> store.settings { it.copy(tabLens = on) } }
+                    if (!LocalRemote.current && (s.dock == 0 || s.dock == 4)) Toggle("Glass on Hold and Slide", "Hold the tab bar and slide along it, and its bubble becomes liquid glass under your finger. A tap only moves it across.", s.tabLens) { on -> store.settings { it.copy(tabLens = on) } }
                 }
                 Toggle("Auto Optimise", "Lightens other effects by itself while frames are being dropped, so scrolling stays smooth. The glass stays.", s.autoOptimise) { on -> store.settings { it.copy(autoOptimise = on) } }
                 Row(Modifier.fillMaxWidth().clickable(null, null) { data.nav.open(Route.GlassPage) }.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp)) {
@@ -253,10 +254,11 @@ private fun LookPart(data: PageData) {
         }
         part("layout") {
             Group("LAYOUT") {
-                Choice("Tab Bar", listOf(0 to "Glass", 4 to "Original", 1 to "Normal", 3 to "Pill", 2 to "Frosted"), s.dock) { v -> edit { it.copy(dock = v) } }
+                val remote = LocalRemote.current
+                if (!remote) Choice("Tab Bar", listOf(0 to "Glass", 4 to "Original", 1 to "Normal", 3 to "Pill", 2 to "Frosted"), s.dock) { v -> edit { it.copy(dock = v) } }
                 Choice("Open On", Tab.entries.map { it.ordinal to it.name.lowercase().replaceFirstChar(Char::uppercase) }, s.startTab) { v -> edit { it.copy(startTab = v) } }
-                Choice("Album Grid", listOf(2 to "2 across", 3 to "3 across"), s.gridColumns) { v -> edit { it.copy(gridColumns = v) } }
-                Toggle("Tab Names", "Shows names under the tab bar icons.", s.tabLabels) { v -> edit { it.copy(tabLabels = v) } }
+                Choice("Album Grid", if (remote) listOf(2 to "4 across", 3 to "5 across") else listOf(2 to "2 across", 3 to "3 across"), s.gridColumns) { v -> edit { it.copy(gridColumns = v) } }
+                if (!remote) Toggle("Tab Names", "Shows names under the tab bar icons.", s.tabLabels) { v -> edit { it.copy(tabLabels = v) } }
             }
         }
     }
@@ -274,10 +276,10 @@ private fun PlayerPart(data: PageData) {
                 Knob("Cover Corners", s.coverCorner, 0f..60f) { v -> edit { it.copy(coverCorner = v) } }
                 Choice("Cover Change in a Mix", listOf(0 to "Oil Lens", 1 to "Dissolve", 2 to "Slide", 3 to "Flip"), s.mixCover) { v -> edit { it.copy(mixCover = v) } }
                 Knob("Canvas Blur", s.canvasBlur, 0f..1.5f) { v -> edit { it.copy(canvasBlur = v) } }
-                Toggle("Hide Volume Bar", "Leaves more room for the cover.", s.hideVolume) { v -> edit { it.copy(hideVolume = v) } }
+                if (!LocalRemote.current) Toggle("Hide Volume Bar", "Leaves more room for the cover.", s.hideVolume) { v -> edit { it.copy(hideVolume = v) } }
                 Toggle("Keep Screen On", "While the player is open.", s.keepAwake) { v -> edit { it.copy(keepAwake = v) } }
                 Choice("Ambient Mode", listOf(0 to "Menu", 1 to "1 min", 2 to "2 min", 5 to "5 min", 10 to "10 min"), s.ambientAfter) { v -> edit { it.copy(ambientAfter = v) } }
-                Label("A dim clock with the cover, the sound moving around it and the lyrics, for a phone on its stand. Ambient Motion, under Heavy Effects, keeps it still. It comes up from the song's menu, or by itself once the open player has been left alone.", Type.Caption, palette.dim, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), lines = 5)
+                Label("A dim clock with the cover, the sound moving around it and the lyrics, for a phone on its stand or a TV. Ambient Motion, under Heavy Effects, keeps it still. It comes up from the song's menu, or by itself once the open player has been left alone.", Type.Caption, palette.dim, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), lines = 5)
             }
         }
     }
@@ -338,7 +340,7 @@ private fun PerformancePart(data: PageData) {
                 if (!s.lock60) Toggle("High Refresh Rate", if (top > 60) "Up to $top Hz on this screen. Android may lower it when the phone is hot or low on battery." else "This phone's screen runs at $top Hz, so there is nothing faster to ask for.", s.highRefresh) { v -> edit { it.copy(highRefresh = v) } }
                 if (!s.lock60 && s.highRefresh && rates.size > 1) Choice("Refresh Rate", rates.takeLast(4).map { it to "$it Hz" }, if (s.refreshRate in rates) s.refreshRate else top) { v -> edit { it.copy(refreshRate = v) } }
                 Row(Modifier.fillMaxWidth().press {
-                    runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))) }
+                    runCatching { context.browse(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))) }
                 }.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
                         Label("Battery Settings")

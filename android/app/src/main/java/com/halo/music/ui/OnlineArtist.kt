@@ -117,8 +117,8 @@ fun OnlineArtistPage(name: String, id: String?, video: String?, data: PageData) 
         val a = artist!!
         still("hero") {
             Box(Modifier.fillMaxWidth()) {
-                Cover(portrait, Artwork.FULL, Modifier.headCover(away).fillMaxWidth().aspectRatio(0.96f), 0.dp, false)
-                Box(Modifier.fillMaxWidth().aspectRatio(0.96f).background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to color)))
+                Cover(portrait, Artwork.FULL, Modifier.headCover(away).fillMaxWidth().aspectRatio(heroShape()), 0.dp, false)
+                Box(Modifier.fillMaxWidth().aspectRatio(heroShape()).background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to color)))
                 Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp).padding(bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Label(a.name, Type.Hero.copy(fontSize = TextUnit(40f, TextUnitType.Sp), lineHeight = TextUnit(44f, TextUnitType.Sp)), lines = 2, align = TextAlign.Center)
                     if (a.audience.isNotEmpty()) Label(a.audience, Type.Callout, Color.White.copy(alpha = 0.72f), Modifier.padding(top = 2.dp))

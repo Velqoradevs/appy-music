@@ -120,12 +120,12 @@ fun AccountsPage(data: PageData) {
                         if (connected) Pill("Disconnect", null, Modifier.fillMaxWidth(), palette.text) { app.lastFm.disconnect(); connected = false }
                         else {
                             Label("Make a free API account at last.fm/api, then paste its key and shared secret. You sign in on Last.fm's own page.", Type.Caption, palette.dim, lines = 4)
-                            Pill("Open Last.fm API Page", null, Modifier.fillMaxWidth(), palette.text) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.last.fm/api/account/create"))) }
+                            Pill("Open Last.fm API Page", null, Modifier.fillMaxWidth(), palette.text) { context.browse(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.last.fm/api/account/create"))) }
                             Input(key, "API key") { key = it.trim() }
                             Input(secret, "Shared secret", secret = true) { secret = it.trim() }
                             Pill(if (asked) "I Have Allowed It" else "Connect", null, Modifier.fillMaxWidth(), Color.White, palette.accent) {
                                 if (asked) attempt { app.lastFm.finish(); connected = true; asked = false }
-                                else if (key.length == 32 && secret.length == 32) attempt { val page = app.lastFm.begin(key, secret); asked = true; context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page))) }
+                                else if (key.length == 32 && secret.length == 32) attempt { val page = app.lastFm.begin(key, secret); asked = true; context.browse(Intent(Intent.ACTION_VIEW, Uri.parse(page))) }
                                 else Toast.makeText(context, "The key and the secret are 32 letters and numbers each", Toast.LENGTH_SHORT).show()
                             }
                         }

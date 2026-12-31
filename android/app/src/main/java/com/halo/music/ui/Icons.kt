@@ -53,6 +53,8 @@ object Icons {
     val StarFill = icon("starFill", STAR, Line(STAR, 1.7f))
     val Back = icon("back", null, Line("M20,12 H4.600 M11,5.400 L4.400,12 L11,18.600", 2.200f))
     val Chevron = icon("chevron", null, Line("M9,5 L16,12 L9,19", 2.200f))
+    val ChevronUp = icon("chevronUp", null, Line("M5,15.500 L12,8.500 L19,15.500", 2.200f))
+    val ChevronDown = icon("chevronDown", null, Line("M5,8.500 L12,15.500 L19,8.500", 2.200f))
     val Plus = icon("plus", null, Line("M12,4.600 V19.400 M4.600,12 H19.400", 2.200f))
     val Menu = icon("menu", null, Line("M4.600,8.400 H19.400 M4.600,15.600 H14.200", 2.200f))
     val Close = icon("close", null, Line("M6,6 L18,18 M18,6 L6,18", 2.200f))

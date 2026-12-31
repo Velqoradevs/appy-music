@@ -49,13 +49,13 @@ import com.halo.music.library.rememberCoverColors
 import kotlin.random.Random
 
 /** One tall card at the top of Home: why it is there, what it is, and what a tap does. */
-private class Pick(val title: String, val reason: String, val about: String, val covers: List<Song>, val open: () -> Unit)
+internal class Pick(val title: String, val reason: String, val about: String, val covers: List<Song>, val open: () -> Unit)
 
 private fun mix(title: String, reason: String, songs: List<Song>) =
     Pick(title, reason, songs.map { it.artist }.distinct().take(3).joinToString(", "), songs.distinctBy { it.albumId }.take(4)) { play(songs) }
 
 /** Mixes made from what has been played and kept, from the phone and from YouTube Music alike. */
-private fun mixes(catalog: Catalog, user: UserData, online: Boolean): List<Pick> = buildList {
+internal fun mixes(catalog: Catalog, user: UserData, online: Boolean): List<Pick> = buildList {
     // Seeded by the day, so a mix holds still until tomorrow.
     val day = System.currentTimeMillis() / 86_400_000
     fun List<Song>.today(salt: Int) = shuffled(Random(day * 31 + salt)).take(50)

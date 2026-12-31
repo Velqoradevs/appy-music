@@ -146,7 +146,7 @@ class DownloadService : Service() {
     private var watching: Job? = null
 
     private fun note(state: Fetching): Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, HaloApp.home(this)), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, DownloadService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_note)
             .setContentTitle("Downloading ${(state.done + state.failed + 1).coerceAtMost(state.total.coerceAtLeast(1))} of ${state.total.coerceAtLeast(1)}")

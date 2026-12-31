@@ -58,6 +58,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -198,7 +200,13 @@ private fun Pages(data: PageData) {
         },
         label = "pages",
     ) { (tab, route) ->
-        saved.SaveableStateProvider("$tab/$route") {
+        saved.SaveableStateProvider("$tab/$route") { RoutePage(route, data) }
+    }
+}
+
+/** The page of [route], on a phone or a television. */
+@Composable
+internal fun RoutePage(route: Route, data: PageData) {
             when (route) {
                 is Route.Root -> when (route.tab) {
                     Tab.HOME -> HomePage(data)
@@ -230,8 +238,6 @@ private fun Pages(data: PageData) {
                 Route.ConnectionPage -> ConnectionPage(data)
                 Route.ReplayPage -> ReplayPage(data)
             }
-        }
-    }
 }
 
 /** Leaves at once and settles long, the way an iPhone page does. */
@@ -386,15 +392,16 @@ private fun DockKey(icon: ImageVector, label: String, onClick: () -> Unit) =
 // ---- Sheets --------------------------------------------------------------------
 
 @Composable
-private fun Sheets(data: PageData, backdrop: Backdrop) {
+internal fun Sheets(data: PageData, backdrop: Backdrop) {
     val nav = data.nav
     // Held through the exit animation, when the sheet itself is already gone.
     var last by remember { mutableStateOf<Sheet?>(null) }
+    val remote = LocalRemote.current
     nav.sheet?.let { last = it }
     AnimatedVisibility(nav.sheet != null, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f)).clickable(null, null) { nav.sheet = null })
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f)).then(if (remote) Modifier else Modifier.clickable(null, null) { nav.sheet = null }))
     }
-    Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(14.dp), Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(14.dp), if (remote) Alignment.Center else Alignment.BottomCenter) {
         AnimatedVisibility(
             nav.sheet != null,
             enter = slideInVertically(spring(0.78f, 420f)) { it / 3 } + scaleIn(spring(0.78f, 420f), 0.86f) + fadeIn(tween(120)),
@@ -402,10 +409,10 @@ private fun Sheets(data: PageData, backdrop: Backdrop) {
         ) {
             val glass = LocalGlass.current
             Column(
-                Modifier.fillMaxWidth()
+                (if (remote) Modifier.width(470.dp) else Modifier.fillMaxWidth())
                     .glass(backdrop, shape = RoundedRectangle(34.dp), reach = 0.95f, tint = glass.tint.copy(alpha = if (glass.measured) 0.66f else (glass.tint.alpha + 0.28f).coerceIn(0.5f, 0.9f)),
                         corner = with(androidx.compose.ui.platform.LocalDensity.current) { 34.dp.toPx() })
-                    .clickable(null, null) { }.padding(vertical = 10.dp),
+                    .then(if (remote) Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier.clickable(null, null) { }).padding(vertical = 10.dp),
             ) {
                 when (val sheet = last) {
                     is Sheet.SongMenu -> SongMenu(sheet, data)
@@ -465,7 +472,7 @@ private fun SongMenu(sheet: Sheet.SongMenu, data: PageData) {
             nav.sheet = null
         }
         if (song.id in data.user.canvases) MenuItem(Icons.Video, "Remove Canvas", then { store.setCanvas(song.id, null) })
-        else MenuItem(Icons.Video, "Choose a Canvas Video") { pick.launch(arrayOf("video/*")) }
+        else MenuItem(Icons.Video, "Choose a Canvas Video") { pick.open(context, arrayOf("video/*")) }
     }
     if (song.remoteId == null) MenuItem(Icons.Album, "Go to Album", then { nav.open(Route.AlbumPage(song.albumId)) })
     if (hasArtist(song, data)) MenuItem(Icons.Person, "Go to Artist", then { openArtist(song, data) })
@@ -476,6 +483,20 @@ private fun SongMenu(sheet: Sheet.SongMenu, data: PageData) {
         val coming = fetching.now?.id == song.id || fetching.waiting.any { it.id == song.id }
         MenuItem(if (song.id in kept) Icons.Trash else Icons.Download, if (song.id in kept) "Remove Download" else if (coming) "Downloading…" else "Download") {
             if (song.id in kept) downloads.remove(listOf(song)) else if (!coming) downloads.add(listOf(song))
+        }
+    }
+    // Where a phone has a handle to drag, and a cross to press. The menu stays, so a song can go up several places.
+    if (LocalRemote.current) {
+        val list = data.user.playlists.firstOrNull { it.id == sheet.playlist }?.songs?.filter(data.catalog.byId::containsKey)
+        val at = list?.indexOf(song.id) ?: -1
+        fun place(by: Int) { if (list != null) store.sortPlaylist(sheet.playlist!!, list.toMutableList().apply { add(at + by, removeAt(at)) }) }
+        if (at > 0) MenuItem(Icons.ChevronUp, "Move Up") { place(-1) }
+        if (list != null && at in 0 until list.lastIndex) MenuItem(Icons.ChevronDown, "Move Down") { place(1) }
+        sheet.queueUid?.let { uid ->
+            val spot = data.now.queue.indexOfFirst { it.uid == uid }
+            if (spot > data.now.index + 1) MenuItem(Icons.ChevronUp, "Move Up") { player.move(uid, -1) }
+            if (spot > data.now.index && spot < data.now.queue.lastIndex) MenuItem(Icons.ChevronDown, "Move Down") { player.move(uid, 1) }
+            if (spot >= 0) MenuItem(Icons.Trash, "Remove from Queue", then { player.remove(uid) })
         }
     }
     sheet.playlist?.let { MenuItem(Icons.Trash, "Remove from Playlist", then { store.removeFromPlaylist(it, song.id) }) }

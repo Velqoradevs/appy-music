@@ -251,7 +251,7 @@ private fun MeltedCover(song: Song, banner: Float, reading: () -> Float, modifie
 }
 
 @Composable
-private fun Backdrop(song: Song, data: PageData, still: Boolean) = when (data.user.settings.backdrop) {
+internal fun Backdrop(song: Song, data: PageData, still: Boolean) = when (data.user.settings.backdrop) {
     2 -> Box(Modifier.fillMaxSize().background(rememberPageColor(song)))
     3 -> Box(Modifier.fillMaxSize().background(Color.Black))
     4 -> MeshGradient(song, still && data.now.playing && data.user.settings.movingBackdrop, Modifier.fillMaxSize())

@@ -61,7 +61,8 @@ Everything is on the [releases page](https://github.com/Velqoradevs/appy-music/r
 
 | Your device | File | To install |
 |---|---|---|
-| **Android** 10 or newer, and **Android TV** | `AppyMusic-1.2.2-Android.apk` | Open the file and allow installing from it. Works on every phone, 32-bit ones too, and on a TV, where it opens made for the remote. On the TV, open `velqoradevs.github.io/appy-music/tv` in a web browser or in the Downloader app. |
+| **Android** 10 or newer | `AppyMusic-1.2.2-Android.apk` | Open the file and allow installing from it. Works on every phone, 32-bit ones too. |
+| **Android TV** 10 or newer | `AppyMusic-1.2.2-AndroidTV.apk` | On the TV, open `velqoradevs.github.io/appy-music/tv` in a web browser or in the Downloader app. |
 | **Android**, smaller download | `AppyMusic-1.2.2-Android-arm64.apk` | For most phones from the last few years. |
 | **iPhone**, iOS 18 or newer | `AppyMusic-1.2.2-iPhone.ipa` | See [On an iPhone](#on-an-iphone) below: Apple does not let an app be installed straight from a website. |
 | **Windows** 10 or 11 | `AppyMusic-1.2.2-Windows.exe` | Run it. Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*. |
@@ -151,7 +152,7 @@ These steps come from each project's own guide in December 2026. Appy Music has 
 - Not there yet: Canvas and widgets.
 
 **On Android**
-- Plays the music already on your phone, and runs on Android TV with a remote.
+- Plays the music already on your phone, and runs on Android TV with a remote, with the same features. Hold OK on a song for its menu.
 - Sends sound straight to a USB DAC, with a list of your own DACs.
 - An on/off switch for every heavy effect, which also ease off by themselves on slower phones, a steady 60 frames a second, and more on faster screens if you want it.
 - Songs and charts from JioSaavn's catalogue, played from YouTube Music or a lossless source.

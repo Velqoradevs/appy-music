@@ -159,7 +159,7 @@ fun GlassChoice(options: List<Pair<Int, String>>, value: Int, modifier: Modifier
         scope.launch { slide.at.animateTo(to / last.toFloat(), Travel) }
         if (to != chosen) onChange(options[to].first)
     }
-    BoxWithConstraints(modifier.fillMaxWidth().height(height).slides(slide, options.size, { it * last / options.size }, { choose((it * options.size).toInt()) }) { choose((it * last).roundToInt()) }) {
+    BoxWithConstraints(modifier.fillMaxWidth().height(height).remoteKeys({ choose((chosen + 1) % options.size) }) { way -> (chosen + way in options.indices).also { if (it) choose(chosen + way) } }.slides(slide, options.size, { it * last / options.size }, { choose((it * options.size).toInt()) }) { choose((it * last).roundToInt()) }) {
         val width = maxWidth / options.size
         val px = with(LocalDensity.current) { width.toPx() }
         Box(Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.CircleShape).background(solid).background(track)) {
@@ -214,7 +214,7 @@ fun GlassSlider(value: Float, label: String, modifier: Modifier = Modifier, trac
     val fill = palette.accent
     val card = palette.card
     val thumb = with(LocalDensity.current) { 32.dp.toPx() }
-    BoxWithConstraints(modifier.height(44.dp).semantics { contentDescription = label }.slides(slide, Unit, { it - thumb },
+    BoxWithConstraints(modifier.height(44.dp).semantics { contentDescription = label }.remoteKeys { way -> val to = (value + way * 0.05f).coerceIn(0f, 1f); scope.launch { slide.at.animateTo(to, Travel) }; onChange(to); true }.slides(slide, Unit, { it - thumb },
         onTap = { val to = it.coerceIn(0f, 1f); scope.launch { slide.at.animateTo(to, Travel) }; onChange(to) },
         onDrag = { held = true; onChange(it) }) { held = false }) {
         val room = constraints.maxWidth - thumb

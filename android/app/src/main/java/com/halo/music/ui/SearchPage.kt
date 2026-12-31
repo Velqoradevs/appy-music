@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -148,13 +149,16 @@ fun SearchPage(data: PageData) {
         }
     }
 
-    val keys = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    // A television's keyboard has gone by the time the remote reaches the words under the field.
+    val remote = LocalRemote.current
+    val keys = remote || androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    val across = if (remote) 4 else 2
     RootPage("Search", data) {
         item("field") {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().height(46.dp).clip(Round(13.dp)).background(palette.field).padding(horizontal = 12.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
                 Glyph(Icons.Search, 19.dp, palette.dim)
                 BasicTextField(
-                    query, { query = it; typing = true }, Modifier.weight(1f).onFocusChanged { if (!it.isFocused) typing = false }, textStyle = Type.Body.copy(color = palette.text), singleLine = true,
+                    query, { query = it; typing = true }, Modifier.weight(1f).then(LocalLead.current?.let { Modifier.focusRequester(it) } ?: Modifier).onFocusChanged { if (!it.isFocused && !remote) typing = false }, textStyle = Type.Body.copy(color = palette.text), singleLine = true,
                     cursorBrush = SolidColor(palette.accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { ask(query) }),
                     decorationBox = { field -> if (query.isEmpty()) Label(if (online) "Artists, Songs, Albums, Playlists" else "Artists, Songs, Albums", Type.Body, palette.dim); field() },
@@ -176,16 +180,16 @@ fun SearchPage(data: PageData) {
                 itemsIndexed(before, key = { _, it -> "before-$it" }) { _, it -> Words(it, { ask(it) }) { app.store.forgetSearch(it) } }
             } else if (online) item("hint") { Label("Find an artist, a song, an album or a playlist.", Type.Body, palette.dim, Modifier.fillMaxWidth().padding(horizontal = 50.dp, vertical = 34.dp), 3, TextAlign.Center) }
             if (groups.isNotEmpty()) item("browse") { SectionTitle("Browse Your Music") }
-            itemsIndexed(groups.chunked(2)) { row, pair ->
+            itemsIndexed(groups.chunked(across)) { row, pair ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp), Arrangement.spacedBy(10.dp)) {
-                    pair.forEachIndexed { i, (name, list, route) -> SearchTile(name, list.first(), Tiles[(row * 2 + i) % Tiles.size], Modifier.weight(1f)) { data.nav.open(route) } }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    pair.forEachIndexed { i, (name, list, route) -> SearchTile(name, list.first(), Tiles[(row * across + i) % Tiles.size], Modifier.weight(1f)) { data.nav.open(route) } }
+                    repeat(across - pair.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
             return@RootPage
         }
         if (!online) {
-            if (local.empty) item("none") { Nothing("Nothing on this phone matches “$q”.") }
+            if (local.empty) item("none") { Nothing(if (remote) "Nothing on this TV matches “$q”." else "Nothing on this phone matches “$q”.") }
             localShelves(local, data) { kept() }
             songRows(local.songs, data)
             return@RootPage
